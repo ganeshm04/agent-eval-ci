@@ -13,3 +13,9 @@
 - **Store schema & money safety:** Amounts stored as `amount_cents INTEGER CHECK (amount_cents > 0)`; one-refund-per-order enforced in Postgres via `UNIQUE(order_id)` on `refunds`.
 - **Windows local dev quirk:** `psycopg` async pool requires `SelectorEventLoop` on Windows (`ProactorEventLoop` fails). `store_api/main.py` sets `loop_factory=asyncio.SelectorEventLoop` when run directly on Windows; Linux Docker containers work natively.
 - **Docker uv build:** Flat service `pyproject.toml` generated with `[build-system]` uses `uv sync --frozen --no-dev --no-install-project` in `Dockerfile` so the dependency layer caches cleanly.
+
+
+
+## Build Session 2 Decisions
+- **Policy module location:** `policy/rules.py` at repo root (`OrderSnapshot`, `PolicyDecision`, `evaluate_refund_policy`) so `action_agent` (Day 5) and `orchestrator` (Day 6) share one source of truth.
+- **Deterministic policy rules & order:** `R1_NO_DUPLICATE_REFUND`, `R2_ALLOWED_ORDER_STATUS` (`delivered` only), `R3_VALID_REFUND_AMOUNT` (`1..amount_cents`), `R4_RETURN_WINDOW` (30 days `standard`, 60 days `vip`), `R5_AUTO_REFUND_LIMIT` (`> 5000` cents requires human approval). Hard denials (`R1` to `R4`) run before `R5`.
