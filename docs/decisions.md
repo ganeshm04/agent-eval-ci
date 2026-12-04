@@ -5,3 +5,11 @@
 - **Statistics gate rules:** Live trials only (replay trials count as 0 samples). Strict one-sided Fisher exact test `p < 0.05` (so 3/3 vs 0/3 at `p = 0.0500` does not block). Minimum 5 live trials per case; runs with fewer than 20 pooled live trials are marked underpowered.
 - **Scope & cut lines:** Golden set target is 100 tickets (cut line: 60). Seeded-regression bake-off target is 10 changes (cut line: 8). Budget target: 100-300 INR API spend.
 - **Candidate tools shortlisted for Day 10-12 1-hour trials:** `standin` / `llm-rewind` (LLM replay), `mcp-cassette` (MCP replay/faults), `agentci-eval` / `ciagent` (trajectory diff), `a2a-tck` (A2A conformance), official MCP conformance suite, `mcp-posture` (license/security check before use). In-house minimal fallbacks planned if any fails vetting.
+
+
+
+## Build Session 1 Decisions
+- **Service port map:** `db` on `5432`, `store_api` on `8001` (keeping `8000` for Orchestrator on Day 3).
+- **Store schema & money safety:** Amounts stored as `amount_cents INTEGER CHECK (amount_cents > 0)`; one-refund-per-order enforced in Postgres via `UNIQUE(order_id)` on `refunds`.
+- **Windows local dev quirk:** `psycopg` async pool requires `SelectorEventLoop` on Windows (`ProactorEventLoop` fails). `store_api/main.py` sets `loop_factory=asyncio.SelectorEventLoop` when run directly on Windows; Linux Docker containers work natively.
+- **Docker uv build:** Flat service `pyproject.toml` generated with `[build-system]` uses `uv sync --frozen --no-dev --no-install-project` in `Dockerfile` so the dependency layer caches cleanly.
