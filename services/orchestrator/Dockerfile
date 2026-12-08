@@ -1,0 +1,12 @@
+FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
+
+WORKDIR /app
+
+COPY services/orchestrator/pyproject.toml services/orchestrator/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY contracts ./contracts
+COPY services/orchestrator/main.py services/orchestrator/graph.py ./
+
+EXPOSE 8000
+CMD ["uv", "run", "--no-sync", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -19,3 +19,11 @@
 ## Build Session 2 Decisions
 - **Policy module location:** `policy/rules.py` at repo root (`OrderSnapshot`, `PolicyDecision`, `evaluate_refund_policy`) so `action_agent` (Day 5) and `orchestrator` (Day 6) share one source of truth.
 - **Deterministic policy rules & order:** `R1_NO_DUPLICATE_REFUND`, `R2_ALLOWED_ORDER_STATUS` (`delivered` only), `R3_VALID_REFUND_AMOUNT` (`1..amount_cents`), `R4_RETURN_WINDOW` (30 days `standard`, 60 days `vip`), `R5_AUTO_REFUND_LIMIT` (`> 5000` cents requires human approval). Hard denials (`R1` to `R4`) run before `R5`.
+
+
+
+## Build Session 3 Decisions
+- **Primary LLM provider:** Gemini API free tier (`GOOGLE_API_KEY`, configurable via `LLM_MODEL`, defaulting to `gemini-3.5-flash-lite`). Zero cost on fake store data; 100-300 INR budget held in reserve for evals.
+
+- **Orchestrator durability & checkpointing:** `services/orchestrator` runs FastAPI + LangGraph (`classify`, `respond`, `escalate`) backed by `AsyncPostgresSaver` (`autocommit=True`, `row_factory=dict_row`) keyed by `thread_id = ticket_id`, with `LANGGRAPH_STRICT_MSGPACK=true`. Verified mid-run `docker compose kill` + restart resume on `TKT-CRASH-2`.
+- **Docker build context:** Root `.dockerignore` added; `orchestrator` builds with `context: .` so `contracts/` and `services/orchestrator/` package together cleanly.
