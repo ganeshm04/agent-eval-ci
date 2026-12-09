@@ -34,3 +34,11 @@
 - **ActionProposal contract (`contracts/action.py`):** Explicit `ActionParameters(order_id, amount_cents, reason)` instead of `dict[str, Any]` so Gemini structured `output_schema` validates cleanly.
 - **ADK Action Agent (`services/action-agent`, port `8003`):** `google-adk 2.16.0` `LlmAgent` named `propose_action` calling read-only `check_refund_policy` (queries `store_api` + runs `policy/rules.py`), exposed via `to_a2a` with `A2A_PUBLIC_HOST=action_agent` in Docker so Agent Card URLs resolve between containers.
 - **Orchestrator A2A client (`services/orchestrator/a2a_client.py`):** Uses `a2a-sdk 1.4.1` (`A2ACardResolver`, `ClientFactory`, `get_stream_response_text`) with 15s timeout, 3 retries with exponential backoff, and automatic `escalate` fallback via `ActionAgentUnavailableError`.
+
+
+
+
+## Build Session 5 Decisions
+- **Human approval gate (`services/orchestrator`):** Uses LangGraph `interrupt()` inside `approval` and `Command(resume=...)` via `POST /tickets/{ticket_id}/approve`. Side effects (`POST /refunds`) live strictly in a downstream `execute` node.
+- **Defense-in-depth & auditability:** Orchestrator re-runs `policy/rules.py` via `verify_refund_with_policy` even after `action_agent` responds, preventing spoofed `requires_approval=False` proposals. Every state transition (`proposed`, `approved`, `rejected`, `executed`, `denied`, `escalated`) writes to Postgres `action_audit_log`.
+- **Duplicate ticket protection:** `POST /tickets` checks `aget_state` first and rejects existing `thread_id`s with `409 Conflict`.

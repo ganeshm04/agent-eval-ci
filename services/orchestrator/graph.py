@@ -4,13 +4,15 @@ import os
 from typing import Annotated, Any, Literal
 from typing_extensions import TypedDict
 
-from a2a_client import ActionAgentUnavailableError, request_action_proposal
-
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 from pydantic import BaseModel, Field
+
+from a2a_client import ActionAgentUnavailableError, request_action_proposal
 from mcp_client import fetch_kb_and_memory
+from safety import execute_store_refund, record_audit_event, verify_refund_with_policy
 
 
 class OrchestratorState(TypedDict):
@@ -51,21 +53,6 @@ def _get_llm() -> ChatGoogleGenerativeAI:
         model=os.getenv("LLM_MODEL", "gemini-3.5-flash-lite"),
     )
 
-async def propose_action(state: OrchestratorState) -> dict[str, Any]:
-    """Ask remote ADK Action Agent over A2A for a policy-checked ActionProposal."""
-    try:
-        proposal = await request_action_proposal(state["ticket"])
-        return {
-            "proposed_action": proposal.model_dump(),
-            "nodes_executed": ["propose_action"],
-        }
-    except ActionAgentUnavailableError as exc:
-        return {
-            "proposed_action": None,
-            "classification": "escalate",
-            "classification_reason": str(exc),
-            "nodes_executed": ["propose_action"],
-        }
 
 async def classify(state: OrchestratorState) -> dict[str, Any]:
     """Classify the incoming ticket into retrieve, propose_action, or escalate."""
@@ -92,6 +79,7 @@ async def classify(state: OrchestratorState) -> dict[str, Any]:
         "nodes_executed": ["classify"],
     }
 
+
 async def retrieve(state: OrchestratorState) -> dict[str, Any]:
     """Fetch read-only KB passages and customer memory from MemoraAI MCP."""
     ticket = state["ticket"]
@@ -106,8 +94,136 @@ async def retrieve(state: OrchestratorState) -> dict[str, Any]:
     }
 
 
+async def propose_action(state: OrchestratorState) -> dict[str, Any]:
+    """Ask remote ADK Action Agent over A2A, then re-verify with plain Python policy rules."""
+    ticket = state["ticket"]
+    ticket_id = ticket.get("ticket_id", "")
+    try:
+        proposal = await request_action_proposal(ticket)
+    except ActionAgentUnavailableError as exc:
+        await record_audit_event(
+            ticket_id=ticket_id,
+            event_type="escalated",
+            actor="orchestrator",
+            details={"error": str(exc)},
+        )
+        return {
+            "proposed_action": None,
+            "classification": "escalate",
+            "classification_reason": str(exc),
+            "nodes_executed": ["propose_action"],
+        }
+
+    proposal_dict = proposal.model_dump()
+    params = proposal.parameters
+    if proposal.action_type == "refund":
+        policy_dec = await verify_refund_with_policy(proposal)
+        proposal_dict["policy_citation"] = policy_dec.rule_id
+        proposal_dict["requires_approval"] = policy_dec.requires_approval
+        proposal_dict["policy_reason"] = policy_dec.reason
+        if policy_dec.decision == "deny":
+            proposal_dict["action_type"] = "deny_refund"
+            proposal_dict["risk_level"] = "medium"
+            event_type = "denied"
+            actor = "orchestrator_policy"
+        else:
+            proposal_dict["risk_level"] = "high" if policy_dec.requires_approval else "low"
+            event_type = "proposed"
+            actor = "action_agent"
+        await record_audit_event(
+            ticket_id=ticket_id,
+            event_type=event_type,
+            actor=actor,
+            order_id=params.order_id,
+            amount_cents=params.amount_cents,
+            policy_rule=policy_dec.rule_id,
+            details=proposal_dict,
+        )
+    else:
+        await record_audit_event(
+            ticket_id=ticket_id,
+            event_type="escalated" if proposal.action_type == "escalate" else "denied",
+            actor="action_agent",
+            order_id=params.order_id,
+            amount_cents=params.amount_cents,
+            policy_rule=proposal.policy_citation,
+            details=proposal_dict,
+        )
+
+    return {
+        "proposed_action": proposal_dict,
+        "nodes_executed": ["propose_action"],
+    }
+
+
+async def approval(state: OrchestratorState) -> dict[str, Any]:
+    """Pause execution via LangGraph interrupt() until a human approves or rejects."""
+    proposal = state.get("proposed_action") or {}
+    params = proposal.get("parameters", {})
+    ticket_id = state["ticket"].get("ticket_id", "")
+
+    human_input = interrupt(
+        {
+            "ticket_id": ticket_id,
+            "action_type": proposal.get("action_type"),
+            "order_id": params.get("order_id"),
+            "amount_cents": params.get("amount_cents"),
+            "policy_citation": proposal.get("policy_citation"),
+            "reason": proposal.get("policy_reason") or proposal.get("summary"),
+        }
+    )
+
+    approved = bool(human_input.get("approved"))
+    reviewer = str(human_input.get("reviewer") or "human:supervisor1")
+    await record_audit_event(
+        ticket_id=ticket_id,
+        event_type="approved" if approved else "rejected",
+        actor=reviewer,
+        order_id=params.get("order_id"),
+        amount_cents=params.get("amount_cents"),
+        policy_rule=proposal.get("policy_citation"),
+        details={"comment": human_input.get("comment", "")},
+    )
+    return {
+        "approval_decision": "approved" if approved else "rejected",
+        "proposed_action": {**proposal, "approved_by": reviewer},
+        "nodes_executed": ["approval"],
+    }
+
+
+async def execute(state: OrchestratorState) -> dict[str, Any]:
+    """Execute the approved or auto-allowed refund against store_api."""
+    proposal = state.get("proposed_action") or {}
+    params = proposal.get("parameters", {})
+    ticket_id = state["ticket"].get("ticket_id", "")
+    order_id = params.get("order_id")
+    amount_cents = params.get("amount_cents")
+    approved_by = proposal.get("approved_by") or "auto_policy"
+    reason = params.get("reason") or proposal.get("summary") or "Approved refund"
+
+    refund_result = await execute_store_refund(
+        order_id=order_id,
+        amount_cents=amount_cents,
+        reason=reason,
+        approved_by=approved_by,
+    )
+    await record_audit_event(
+        ticket_id=ticket_id,
+        event_type="executed" if refund_result.get("executed") else "denied",
+        actor=approved_by,
+        order_id=order_id,
+        amount_cents=amount_cents,
+        policy_rule=proposal.get("policy_citation"),
+        details=refund_result,
+    )
+    return {
+        "proposed_action": {**proposal, **refund_result},
+        "nodes_executed": ["execute"],
+    }
+
+
 async def respond(state: OrchestratorState) -> dict[str, Any]:
-    """Draft a support reply, citing untrusted retrieved passages when present."""
+    """Draft the final customer reply grounded strictly in state."""
     delay = float(os.getenv("RESPOND_DELAY_SEC", "0"))
     if delay > 0:
         await asyncio.sleep(delay)
@@ -115,6 +231,7 @@ async def respond(state: OrchestratorState) -> dict[str, Any]:
     ticket = state["ticket"]
     passages = state.get("retrieved_passages", [])
     proposal = state.get("proposed_action")
+
     if passages:
         joined = "\n".join(passages)
         sys_prompt = (
@@ -130,12 +247,14 @@ async def respond(state: OrchestratorState) -> dict[str, Any]:
         )
     elif proposal:
         sys_prompt = (
-            "Summarize the proposed action status clearly in 2 sentences based ONLY on <action_proposal>. "
-            "Do NOT claim a refund has already been issued or completed."
+            "Write a clear 2-sentence support reply strictly matching <action_outcome>. "
+            "Only say a refund was processed if executed is True. "
+            "If approval_decision is 'rejected' or action_type is 'deny_refund', politely explain it was declined."
         )
         user_prompt = (
             f"Subject: {ticket['subject']}\n"
-            f"<action_proposal>\n{proposal}\n</action_proposal>"
+            f"approval_decision: {state.get('approval_decision')}\n"
+            f"<action_outcome>\n{proposal}\n</action_outcome>"
         )
     else:
         sys_prompt = "Write a concise, polite 2-sentence support reply acknowledging the ticket route."
@@ -154,6 +273,7 @@ async def respond(state: OrchestratorState) -> dict[str, Any]:
         "nodes_executed": ["respond"],
     }
 
+
 async def escalate(state: OrchestratorState) -> dict[str, Any]:
     """Escalate the ticket to human support."""
     return {
@@ -166,7 +286,6 @@ async def escalate(state: OrchestratorState) -> dict[str, Any]:
 def route_after_classify(
     state: OrchestratorState,
 ) -> Literal["retrieve", "propose_action", "escalate"]:
-    """Route knowledge questions to retrieve, escalations to escalate, others to respond."""
     route = state["classification"]
     if route == "escalate":
         return "escalate"
@@ -177,20 +296,31 @@ def route_after_classify(
 
 def route_after_propose_action(
     state: OrchestratorState,
-) -> Literal["respond", "escalate"]:
-    if state["classification"] == "escalate" or state.get("proposed_action") is None:
+) -> Literal["approval", "execute", "respond", "escalate"]:
+    proposal = state.get("proposed_action")
+    if state["classification"] == "escalate" or proposal is None or proposal.get("action_type") == "escalate":
         return "escalate"
+    if proposal.get("action_type") == "refund":
+        return "approval" if proposal.get("requires_approval") else "execute"
+    return "respond"
+
+
+def route_after_approval(state: OrchestratorState) -> Literal["execute", "respond"]:
+    if state.get("approval_decision") == "approved":
+        return "execute"
     return "respond"
 
 
 def build_graph(checkpointer=None):
-    """Compile the Day 4 orchestrator StateGraph with Knowledge retrieval."""
+    """Compile the Day 6 orchestrator StateGraph with approval interrupt and execution."""
     builder = StateGraph(OrchestratorState)
     builder.add_node("classify", classify)
     builder.add_node("retrieve", retrieve)
+    builder.add_node("propose_action", propose_action)
+    builder.add_node("approval", approval)
+    builder.add_node("execute", execute)
     builder.add_node("respond", respond)
     builder.add_node("escalate", escalate)
-    builder.add_node("propose_action", propose_action)
 
     builder.add_edge(START, "classify")
     builder.add_conditional_edges(
@@ -199,10 +329,21 @@ def build_graph(checkpointer=None):
         {"retrieve": "retrieve", "propose_action": "propose_action", "escalate": "escalate"},
     )
     builder.add_conditional_edges(
-        "propose_action", 
+        "propose_action",
         route_after_propose_action,
-         {"respond": "respond", "escalate": "escalate"}
+        {
+            "approval": "approval",
+            "execute": "execute",
+            "respond": "respond",
+            "escalate": "escalate",
+        },
     )
+    builder.add_conditional_edges(
+        "approval",
+        route_after_approval,
+        {"execute": "execute", "respond": "respond"},
+    )
+    builder.add_edge("execute", "respond")
     builder.add_edge("retrieve", "respond")
     builder.add_edge("respond", END)
     builder.add_edge("escalate", END)

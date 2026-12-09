@@ -32,6 +32,8 @@ services:
       RESPOND_DELAY_SEC: ${RESPOND_DELAY_SEC:-0}
       MCP_URL: http://mcp_server:8002/mcp
       ACTION_AGENT_URL: http://action_agent:8003
+      STORE_URL: http://store_api:8001
+
     ports:
       - "8000:8000"
     depends_on:

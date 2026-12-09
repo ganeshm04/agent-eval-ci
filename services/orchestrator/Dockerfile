@@ -9,7 +9,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 COPY contracts ./contracts
-COPY services/orchestrator/main.py services/orchestrator/graph.py services/orchestrator/mcp_client.py services/orchestrator/a2a_client.py ./
+COPY policy ./policy
+COPY services/orchestrator/main.py services/orchestrator/graph.py services/orchestrator/mcp_client.py services/orchestrator/a2a_client.py services/orchestrator/safety.py ./
 
 EXPOSE 8000
 CMD ["uv", "run", "--no-sync", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -15,6 +15,8 @@ from pydantic import BaseModel
 from contracts.ticket import Ticket, TicketCreate
 from graph import build_graph
 
+from langgraph.types import Command
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://dispatch:dispatch_dev@localhost:5432/dispatch",
@@ -25,6 +27,11 @@ class TicketCreateRequest(TicketCreate):
     ticket_id: str | None = None
 
 
+class ApprovalDecisionRequest(BaseModel):
+    approved: bool
+    reviewer: str = "human:supervisor1"
+    comment: str = ""
+
 def _format_result(ticket_id: str, values: dict[str, Any], next_nodes: tuple = ()) -> dict[str, Any]:
     return {
         "ticket_id": ticket_id,
@@ -33,6 +40,25 @@ def _format_result(ticket_id: str, values: dict[str, Any], next_nodes: tuple = (
         "classification_reason": values.get("classification_reason"),
         "nodes_executed": values.get("nodes_executed", []),
         "next": list(next_nodes),
+        "final_response": values.get("final_response"),
+    }
+
+
+def _format_snapshot(ticket_id: str, snapshot: Any) -> dict[str, Any]:
+    values = snapshot.values
+    interrupts = getattr(snapshot, "interrupts", ())
+    pending = interrupts[0].value if interrupts else None
+    status = "awaiting_approval" if pending is not None else values.get("status", "open")
+    return {
+        "ticket_id": ticket_id,
+        "status": status,
+        "classification": values.get("classification"),
+        "classification_reason": values.get("classification_reason"),
+        "proposed_action": values.get("proposed_action"),
+        "approval_decision": values.get("approval_decision"),
+        "pending_approval": pending,
+        "nodes_executed": values.get("nodes_executed", []),
+        "next": list(snapshot.next),
         "final_response": values.get("final_response"),
     }
 
@@ -76,9 +102,11 @@ async def create_ticket(payload: TicketCreateRequest, request: Request) -> dict[
         "status": "open",
     }
     config = {"configurable": {"thread_id": ticket_id}}
-    result = await request.app.state.graph.ainvoke(initial_state, config=config)
-    return _format_result(ticket_id, result)
-
+    existing = await request.app.state.graph.aget_state(config)
+    if existing.values:
+        raise HTTPException(status_code=409, detail=f"Ticket {ticket_id} already exists")
+    await request.app.state.graph.ainvoke(initial_state, config=config)
+    return _format_snapshot(ticket_id, await request.app.state.graph.aget_state(config))
 
 @app.get("/tickets/{ticket_id}")
 async def get_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
@@ -86,7 +114,7 @@ async def get_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
     snapshot = await request.app.state.graph.aget_state(config)
     if not snapshot.values:
         raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
-    return _format_result(ticket_id, snapshot.values, snapshot.next)
+    return _format_snapshot(ticket_id, snapshot)
 
 
 @app.post("/tickets/{ticket_id}/resume")
@@ -95,9 +123,24 @@ async def resume_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
     snapshot = await request.app.state.graph.aget_state(config)
     if not snapshot.values:
         raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
-    result = await request.app.state.graph.ainvoke(None, config=config)
-    return _format_result(ticket_id, result)
+    await request.app.state.graph.ainvoke(None, config=config)
+    return _format_snapshot(ticket_id, await request.app.state.graph.aget_state(config))
 
+
+@app.post("/tickets/{ticket_id}/approve")
+async def approve_ticket(
+    ticket_id: str,
+    payload: ApprovalDecisionRequest,
+    request: Request,
+) -> dict[str, Any]:
+    config = {"configurable": {"thread_id": ticket_id}}
+    snapshot = await request.app.state.graph.aget_state(config)
+    if not snapshot.values:
+        raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
+    if "approval" not in snapshot.next:
+        raise HTTPException(status_code=409, detail=f"Ticket {ticket_id} is not awaiting approval")
+    await request.app.state.graph.ainvoke(Command(resume=payload.model_dump()), config=config)
+    return _format_snapshot(ticket_id, await request.app.state.graph.aget_state(config))
 
 if __name__ == "__main__":
     import uvicorn
