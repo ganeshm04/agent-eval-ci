@@ -4,6 +4,7 @@ from typing import Any
 
 import httpx
 from psycopg import AsyncConnection
+from guardrails import redact_data
 
 from contracts.action import ActionProposal
 from policy.rules import OrderSnapshot, PolicyDecision, evaluate_refund_policy
@@ -66,7 +67,7 @@ async def record_audit_event(
                 amount_cents,
                 policy_rule,
                 actor,
-                json.dumps(details or {}),
+                json.dumps(redact_data(details or {})),
             ),
         )
         await conn.commit()

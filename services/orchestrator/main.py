@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -57,6 +58,9 @@ def _format_snapshot(ticket_id: str, snapshot: Any) -> dict[str, Any]:
         "proposed_action": values.get("proposed_action"),
         "approval_decision": values.get("approval_decision"),
         "pending_approval": pending,
+        "tokens_used": values.get("tokens_used", 0),
+        "budget_used": values.get("budget_used", 0.0),
+        "breach_reason": values.get("breach_reason"),
         "nodes_executed": values.get("nodes_executed", []),
         "next": list(snapshot.next),
         "final_response": values.get("final_response"),
@@ -96,7 +100,12 @@ async def create_ticket(payload: TicketCreateRequest, request: Request) -> dict[
         "retrieved_passages": [],
         "proposed_action": None,
         "approval_decision": None,
+        "tokens_used": 0,
         "budget_used": 0.0,
+        "steps_used": 0,
+        "tool_calls": [],
+        "started_at": time.time(),
+        "breach_reason": None,
         "nodes_executed": [],
         "final_response": "",
         "status": "open",

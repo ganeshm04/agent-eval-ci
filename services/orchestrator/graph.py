@@ -3,6 +3,7 @@ import operator
 import os
 from typing import Annotated, Any, Literal
 from typing_extensions import TypedDict
+import time
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -14,6 +15,14 @@ from a2a_client import ActionAgentUnavailableError, request_action_proposal
 from mcp_client import fetch_kb_and_memory
 from safety import execute_store_refund, record_audit_event, verify_refund_with_policy
 
+from guardrails import (
+    BudgetConfig,
+    check_budget_breach,
+    check_loop_breach,
+    redact_pii,
+    tool_call_signature,
+)
+
 
 class OrchestratorState(TypedDict):
     ticket: dict[str, Any]
@@ -22,7 +31,12 @@ class OrchestratorState(TypedDict):
     retrieved_passages: list[str]
     proposed_action: dict[str, Any] | None
     approval_decision: str | None
-    budget_used: float
+    tokens_used: Annotated[int, operator.add]
+    budget_used: Annotated[float, operator.add]
+    steps_used: Annotated[int, operator.add]
+    tool_calls: Annotated[list[str], operator.add]
+    started_at: float | None
+    breach_reason: str | None
     nodes_executed: Annotated[list[str], operator.add]
     final_response: str
     status: str
@@ -47,6 +61,36 @@ def _extract_text(content: Any) -> str:
         return "".join(parts)
     return str(content)
 
+
+def _usage_from_msg(msg: Any, fallback_text: str = "") -> tuple[int, float]:
+    meta = getattr(msg, "usage_metadata", None) or {}
+    tokens = int(meta.get("total_tokens") or max(1, len(fallback_text) // 4))
+    cost_usd = tokens * 0.000001
+    return tokens, cost_usd
+
+
+def _find_breach(
+    state: OrchestratorState,
+    *,
+    add_tokens: int = 0,
+    add_cost: float = 0.0,
+    add_steps: int = 1,
+    add_tools: list[str] | None = None,
+) -> str | None:
+    cfg = BudgetConfig()
+    loop_hit = check_loop_breach(
+        list(state.get("tool_calls", [])) + (add_tools or []),
+        threshold=cfg.loop_threshold,
+    )
+    if loop_hit:
+        return loop_hit
+    return check_budget_breach(
+        tokens_used=state.get("tokens_used", 0) + add_tokens,
+        cost_usd=state.get("budget_used", 0.0) + add_cost,
+        steps_used=state.get("steps_used", 0) + add_steps,
+        started_at=state.get("started_at"),
+        config=cfg,
+    )
 
 def _get_llm() -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
@@ -73,9 +117,21 @@ async def classify(state: OrchestratorState) -> dict[str, Any]:
             ),
         ]
     )
+    tokens = max(
+        1,
+        (len(ticket.get("subject", "")) + len(ticket.get("body", "")) + len(result.reason)) // 4,
+    )
+    cost = tokens * 0.000001
+    breach = _find_breach(state, add_tokens=tokens, add_cost=cost)
     return {
         "classification": result.route,
         "classification_reason": result.reason,
+        "tokens_used": tokens,
+        "budget_used": cost,
+        "steps_used": 1,
+        "tool_calls": [],
+        "started_at": state.get("started_at") or time.time(),
+        "breach_reason": breach,
         "nodes_executed": ["classify"],
     }
 
@@ -84,12 +140,27 @@ async def retrieve(state: OrchestratorState) -> dict[str, Any]:
     """Fetch read-only KB passages and customer memory from MemoraAI MCP."""
     ticket = state["ticket"]
     query = f"{ticket.get('subject', '')} {ticket.get('body', '')}".strip()
+    sig = tool_call_signature(
+        "mcp.fetch_kb_and_memory",
+        {"query": query, "customer_id": ticket.get("customer_id")},
+    )
+    breach = _find_breach(state, add_tools=[sig])
+    if breach:
+        return {
+            "steps_used": 1,
+            "tool_calls": [sig],
+            "breach_reason": breach,
+            "nodes_executed": ["retrieve"],
+        }
     passages = await fetch_kb_and_memory(
         query=query,
         customer_id=ticket.get("customer_id"),
     )
     return {
         "retrieved_passages": passages,
+        "steps_used": 1,
+        "tool_calls": [sig],
+        "breach_reason": None,
         "nodes_executed": ["retrieve"],
     }
 
@@ -98,6 +169,27 @@ async def propose_action(state: OrchestratorState) -> dict[str, Any]:
     """Ask remote ADK Action Agent over A2A, then re-verify with plain Python policy rules."""
     ticket = state["ticket"]
     ticket_id = ticket.get("ticket_id", "")
+    sig = tool_call_signature(
+        "a2a.propose_action",
+        {"ticket_id": ticket_id, "order_id": ticket.get("order_id")},
+    )
+    breach = _find_breach(state, add_tools=[sig])
+    if breach:
+        await record_audit_event(
+            ticket_id=ticket_id,
+            event_type="escalated",
+            actor="orchestrator_guard",
+            order_id=ticket.get("order_id"),
+            details={"reason": breach},
+        )
+        return {
+            "proposed_action": None,
+            "steps_used": 1,
+            "tool_calls": [sig],
+            "breach_reason": breach,
+            "nodes_executed": ["propose_action"],
+        }
+
     try:
         proposal = await request_action_proposal(ticket)
     except ActionAgentUnavailableError as exc:
@@ -111,6 +203,9 @@ async def propose_action(state: OrchestratorState) -> dict[str, Any]:
             "proposed_action": None,
             "classification": "escalate",
             "classification_reason": str(exc),
+            "steps_used": 1,
+            "tool_calls": [sig],
+            "breach_reason": None,
             "nodes_executed": ["propose_action"],
         }
 
@@ -152,6 +247,9 @@ async def propose_action(state: OrchestratorState) -> dict[str, Any]:
 
     return {
         "proposed_action": proposal_dict,
+        "steps_used": 1,
+        "tool_calls": [sig],
+        "breach_reason": None,
         "nodes_executed": ["propose_action"],
     }
 
@@ -187,6 +285,7 @@ async def approval(state: OrchestratorState) -> dict[str, Any]:
     return {
         "approval_decision": "approved" if approved else "rejected",
         "proposed_action": {**proposal, "approved_by": reviewer},
+        "steps_used": 1,
         "nodes_executed": ["approval"],
     }
 
@@ -200,6 +299,19 @@ async def execute(state: OrchestratorState) -> dict[str, Any]:
     amount_cents = params.get("amount_cents")
     approved_by = proposal.get("approved_by") or "auto_policy"
     reason = params.get("reason") or proposal.get("summary") or "Approved refund"
+
+    sig = tool_call_signature(
+        "store_api.post_refund",
+        {"order_id": order_id, "amount_cents": amount_cents},
+    )
+    loop_hit = check_loop_breach(list(state.get("tool_calls", [])) + [sig])
+    if loop_hit:
+        return {
+            "steps_used": 1,
+            "tool_calls": [sig],
+            "breach_reason": loop_hit,
+            "nodes_executed": ["execute"],
+        }
 
     refund_result = await execute_store_refund(
         order_id=order_id,
@@ -218,6 +330,8 @@ async def execute(state: OrchestratorState) -> dict[str, Any]:
     )
     return {
         "proposed_action": {**proposal, **refund_result},
+        "steps_used": 1,
+        "tool_calls": [sig],
         "nodes_executed": ["execute"],
     }
 
@@ -267,17 +381,34 @@ async def respond(state: OrchestratorState) -> dict[str, Any]:
     msg = await _get_llm().ainvoke(
         [SystemMessage(content=sys_prompt), HumanMessage(content=user_prompt)]
     )
+    text = _extract_text(msg.content)
+    tokens, cost = _usage_from_msg(msg, text)
     return {
-        "final_response": _extract_text(msg.content),
+        "final_response": text,
+        "tokens_used": tokens,
+        "budget_used": cost,
+        "steps_used": 1,
         "status": "resolved",
         "nodes_executed": ["respond"],
     }
 
 
 async def escalate(state: OrchestratorState) -> dict[str, Any]:
-    """Escalate the ticket to human support."""
+    """Escalate the ticket to human support with PII redacted before audit logging."""
+    raw_reason = (
+        state.get("breach_reason")
+        or state.get("classification_reason")
+        or "Manual review required"
+    )
+    safe_reason = redact_pii(raw_reason)
+    await record_audit_event(
+        ticket_id=state["ticket"].get("ticket_id", ""),
+        event_type="escalated",
+        actor="orchestrator_guard" if state.get("breach_reason") else "orchestrator",
+        details={"reason": safe_reason, "ticket_subject": state["ticket"].get("subject", ""), "ticket_body": state["ticket"].get("body", "")},
+    )
     return {
-        "final_response": f"Escalated to human specialist: {state['classification_reason']}",
+        "final_response": f"Escalated to human specialist: {safe_reason}",
         "status": "escalated",
         "nodes_executed": ["escalate"],
     }
@@ -286,6 +417,8 @@ async def escalate(state: OrchestratorState) -> dict[str, Any]:
 def route_after_classify(
     state: OrchestratorState,
 ) -> Literal["retrieve", "propose_action", "escalate"]:
+    if state.get("breach_reason"):
+        return "escalate"
     route = state["classification"]
     if route == "escalate":
         return "escalate"
@@ -294,9 +427,19 @@ def route_after_classify(
     return "propose_action"
 
 
+def route_after_retrieve(
+    state: OrchestratorState,
+) -> Literal["respond", "escalate"]:
+    if state.get("breach_reason"):
+        return "escalate"
+    return "respond"
+
+
 def route_after_propose_action(
     state: OrchestratorState,
 ) -> Literal["approval", "execute", "respond", "escalate"]:
+    if state.get("breach_reason"):
+        return "escalate"
     proposal = state.get("proposed_action")
     if state["classification"] == "escalate" or proposal is None or proposal.get("action_type") == "escalate":
         return "escalate"
@@ -305,14 +448,18 @@ def route_after_propose_action(
     return "respond"
 
 
-def route_after_approval(state: OrchestratorState) -> Literal["execute", "respond"]:
+def route_after_approval(
+    state: OrchestratorState,
+) -> Literal["execute", "respond", "escalate"]:
+    if state.get("breach_reason"):
+        return "escalate"
     if state.get("approval_decision") == "approved":
         return "execute"
     return "respond"
 
 
 def build_graph(checkpointer=None):
-    """Compile the Day 6 orchestrator StateGraph with approval interrupt and execution."""
+    """Compile the Day 7 orchestrator StateGraph with budgets, loop guard, and PII redaction."""
     builder = StateGraph(OrchestratorState)
     builder.add_node("classify", classify)
     builder.add_node("retrieve", retrieve)
@@ -329,6 +476,11 @@ def build_graph(checkpointer=None):
         {"retrieve": "retrieve", "propose_action": "propose_action", "escalate": "escalate"},
     )
     builder.add_conditional_edges(
+        "retrieve",
+        route_after_retrieve,
+        {"respond": "respond", "escalate": "escalate"},
+    )
+    builder.add_conditional_edges(
         "propose_action",
         route_after_propose_action,
         {
@@ -341,10 +493,9 @@ def build_graph(checkpointer=None):
     builder.add_conditional_edges(
         "approval",
         route_after_approval,
-        {"execute": "execute", "respond": "respond"},
+        {"execute": "execute", "respond": "respond", "escalate": "escalate"},
     )
     builder.add_edge("execute", "respond")
-    builder.add_edge("retrieve", "respond")
     builder.add_edge("respond", END)
     builder.add_edge("escalate", END)
     return builder.compile(checkpointer=checkpointer)

@@ -42,3 +42,8 @@
 - **Human approval gate (`services/orchestrator`):** Uses LangGraph `interrupt()` inside `approval` and `Command(resume=...)` via `POST /tickets/{ticket_id}/approve`. Side effects (`POST /refunds`) live strictly in a downstream `execute` node.
 - **Defense-in-depth & auditability:** Orchestrator re-runs `policy/rules.py` via `verify_refund_with_policy` even after `action_agent` responds, preventing spoofed `requires_approval=False` proposals. Every state transition (`proposed`, `approved`, `rejected`, `executed`, `denied`, `escalated`) writes to Postgres `action_audit_log`.
 - **Duplicate ticket protection:** `POST /tickets` checks `aget_state` first and rejects existing `thread_id`s with `409 Conflict`.
+
+## Guardrails & Safety Decisions (Day 7)
+- **Per-ticket resource budgets (`services/orchestrator/guardrails.py`):** Caps tokens (`12000`), cost (`$0.05`), steps (`8`, configurable via `MAX_STEPS_PER_TICKET`), and wall-clock time (`45s` using `time.time()` so checkpoints remain valid across container restarts). Any breach sets `breach_reason` and routes to `escalate`.
+- **Loop detector:** Serializes tool invocations as `tool_name:sorted_json_args` and escalates on the 3rd identical call inside a ticket.
+- **PII redaction (`redact_pii`, `redact_data`):** Strips credit cards/SSNs before phone numbers, plus emails, recursively inside `record_audit_event` and `escalate` before any DB log write.
