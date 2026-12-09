@@ -6,6 +6,10 @@ from langgraph.checkpoint.memory import MemorySaver
 import graph as orchestrator_graph
 
 
+from a2a_client import ActionAgentUnavailableError, _strip_json_fences
+from contracts.action import ActionParameters, ActionProposal
+
+
 class FakeMsg:
     def __init__(self, content):
         self.content = content
@@ -85,7 +89,7 @@ def test_escalate_route_skips_respond(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_crash_inside_respond_resumes_without_reclassifying(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = {"classify": 0, "respond": 0}
+    calls = {"classify": 0, "propose": 0, "respond": 0}
     fake = FakeLLM(
         "propose_action",
         "Refund requested",
@@ -93,6 +97,19 @@ def test_crash_inside_respond_resumes_without_reclassifying(
         crash_first_respond=True,
     )
     monkeypatch.setattr(orchestrator_graph, "_get_llm", lambda: fake)
+
+    async def fake_proposal(ticket: dict) -> ActionProposal:
+        calls["propose"] += 1
+        return ActionProposal(
+            action_type="refund",
+            parameters=ActionParameters(order_id="ORD-5001", amount_cents=2499, reason="Broken"),
+            policy_citation="ALLOW_WITHIN_POLICY",
+            risk_level="low",
+            requires_approval=False,
+            summary="Eligible for auto-refund.",
+        )
+
+    monkeypatch.setattr(orchestrator_graph, "request_action_proposal", fake_proposal)
 
     g = orchestrator_graph.build_graph(MemorySaver())
     cfg = {"configurable": {"thread_id": "unit-crash-1"}}
@@ -105,7 +122,7 @@ def test_crash_inside_respond_resumes_without_reclassifying(
             )
 
         mid = await g.aget_state(cfg)
-        assert mid.values["nodes_executed"] == ["classify"]
+        assert mid.values["nodes_executed"] == ["classify", "propose_action"]
         assert mid.next == ("respond",)
 
         resumed = await g.ainvoke(None, config=cfg)
@@ -113,12 +130,12 @@ def test_crash_inside_respond_resumes_without_reclassifying(
 
     final = asyncio.run(run_crash_and_resume())
     assert final["status"] == "resolved"
-    assert final["nodes_executed"] == ["classify", "respond"]
+    assert final["nodes_executed"] == ["classify", "propose_action", "respond"]
     assert final["final_response"] == "Stubbed support reply."
-    assert calls["classify"] == 1
-    assert calls["respond"] == 2
+    assert calls == {"classify": 1, "propose": 1, "respond": 2}
 
 
+    
 def test_retrieve_route_wraps_untrusted_kb_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -143,3 +160,69 @@ def test_retrieve_route_wraps_untrusted_kb_data(
     assert fake.last_messages is not None
     assert "<untrusted_kb_data>" in fake.last_messages[1].content
     assert "KB-POL-01" in fake.last_messages[1].content
+
+
+
+
+def test_strip_json_fences_parses_action_proposal() -> None:
+    raw = '```json\n{"action_type":"refund","parameters":{"order_id":"ORD-5001","amount_cents":2499,"reason":"Dead port"},"policy_citation":"ALLOW_WITHIN_POLICY","risk_level":"low","requires_approval":false,"summary":"Eligible"}\n```'
+    parsed = ActionProposal.model_validate_json(_strip_json_fences(raw))
+    assert parsed.action_type == "refund"
+    assert parsed.parameters.order_id == "ORD-5001"
+    assert parsed.requires_approval is False
+
+
+def test_propose_action_passes_proposal_to_respond(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"classify": 0, "respond": 0}
+    fake = FakeLLM("propose_action", "Refund requested", calls)
+    monkeypatch.setattr(orchestrator_graph, "_get_llm", lambda: fake)
+
+    async def fake_proposal(ticket: dict) -> ActionProposal:
+        return ActionProposal(
+            action_type="refund",
+            parameters=ActionParameters(order_id="ORD-5002", amount_cents=24900, reason="Exceeds limit"),
+            policy_citation="R5_AUTO_REFUND_LIMIT",
+            risk_level="high",
+            requires_approval=True,
+            summary="Needs supervisor approval.",
+        )
+
+    monkeypatch.setattr(orchestrator_graph, "request_action_proposal", fake_proposal)
+
+    g = orchestrator_graph.build_graph(MemorySaver())
+    res = asyncio.run(
+        g.ainvoke(
+            _initial_state("Refund headphones", "Please refund ORD-5002"),
+            config={"configurable": {"thread_id": "unit-a2a-ok"}},
+        )
+    )
+    assert res["status"] == "resolved"
+    assert res["nodes_executed"] == ["classify", "propose_action", "respond"]
+    assert res["proposed_action"]["policy_citation"] == "R5_AUTO_REFUND_LIMIT"
+    assert "<action_proposal>" in fake.last_messages[1].content
+
+
+def test_propose_action_escalates_when_a2a_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"classify": 0, "respond": 0}
+    fake = FakeLLM("propose_action", "Refund requested", calls)
+    monkeypatch.setattr(orchestrator_graph, "_get_llm", lambda: fake)
+
+    async def failing_proposal(ticket: dict) -> ActionProposal:
+        raise ActionAgentUnavailableError("Action agent failed after 3 attempts")
+
+    monkeypatch.setattr(orchestrator_graph, "request_action_proposal", failing_proposal)
+
+    g = orchestrator_graph.build_graph(MemorySaver())
+    res = asyncio.run(
+        g.ainvoke(
+            _initial_state("Refund headphones", "Please refund ORD-5002"),
+            config={"configurable": {"thread_id": "unit-a2a-down"}},
+        )
+    )
+    assert res["status"] == "escalated"
+    assert res["nodes_executed"] == ["classify", "propose_action", "escalate"]
+    assert calls["respond"] == 0

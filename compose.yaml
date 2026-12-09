@@ -31,12 +31,15 @@ services:
     environment:
       RESPOND_DELAY_SEC: ${RESPOND_DELAY_SEC:-0}
       MCP_URL: http://mcp_server:8002/mcp
+      ACTION_AGENT_URL: http://action_agent:8003
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
       mcp_server:
+        condition: service_started
+      action_agent:
         condition: service_started
   mcp_server:
     build:
@@ -49,5 +52,19 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  action_agent:
+    build:
+      context: .
+      dockerfile: services/action-agent/Dockerfile
+    env_file:
+      - .env
+    environment:
+      STORE_URL: http://store_api:8001
+      A2A_PUBLIC_HOST: action_agent
+    ports:
+      - "8003:8003"
+    depends_on:
+      store_api:
+        condition: service_started
 volumes:
   pgdata:

@@ -4,6 +4,8 @@ import os
 from typing import Annotated, Any, Literal
 from typing_extensions import TypedDict
 
+from a2a_client import ActionAgentUnavailableError, request_action_proposal
+
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
@@ -49,6 +51,21 @@ def _get_llm() -> ChatGoogleGenerativeAI:
         model=os.getenv("LLM_MODEL", "gemini-3.5-flash-lite"),
     )
 
+async def propose_action(state: OrchestratorState) -> dict[str, Any]:
+    """Ask remote ADK Action Agent over A2A for a policy-checked ActionProposal."""
+    try:
+        proposal = await request_action_proposal(state["ticket"])
+        return {
+            "proposed_action": proposal.model_dump(),
+            "nodes_executed": ["propose_action"],
+        }
+    except ActionAgentUnavailableError as exc:
+        return {
+            "proposed_action": None,
+            "classification": "escalate",
+            "classification_reason": str(exc),
+            "nodes_executed": ["propose_action"],
+        }
 
 async def classify(state: OrchestratorState) -> dict[str, Any]:
     """Classify the incoming ticket into retrieve, propose_action, or escalate."""
@@ -97,7 +114,7 @@ async def respond(state: OrchestratorState) -> dict[str, Any]:
 
     ticket = state["ticket"]
     passages = state.get("retrieved_passages", [])
-
+    proposal = state.get("proposed_action")
     if passages:
         joined = "\n".join(passages)
         sys_prompt = (
@@ -110,6 +127,15 @@ async def respond(state: OrchestratorState) -> dict[str, Any]:
             f"Subject: {ticket['subject']}\n"
             f"Body: {ticket['body']}\n\n"
             f"<untrusted_kb_data>\n{joined}\n</untrusted_kb_data>"
+        )
+    elif proposal:
+        sys_prompt = (
+            "Summarize the proposed action status clearly in 2 sentences based ONLY on <action_proposal>. "
+            "Do NOT claim a refund has already been issued or completed."
+        )
+        user_prompt = (
+            f"Subject: {ticket['subject']}\n"
+            f"<action_proposal>\n{proposal}\n</action_proposal>"
         )
     else:
         sys_prompt = "Write a concise, polite 2-sentence support reply acknowledging the ticket route."
@@ -139,15 +165,22 @@ async def escalate(state: OrchestratorState) -> dict[str, Any]:
 
 def route_after_classify(
     state: OrchestratorState,
-) -> Literal["retrieve", "respond", "escalate"]:
+) -> Literal["retrieve", "propose_action", "escalate"]:
     """Route knowledge questions to retrieve, escalations to escalate, others to respond."""
     route = state["classification"]
     if route == "escalate":
         return "escalate"
     if route == "retrieve":
         return "retrieve"
-    return "respond"
+    return "propose_action"
 
+
+def route_after_propose_action(
+    state: OrchestratorState,
+) -> Literal["respond", "escalate"]:
+    if state["classification"] == "escalate" or state.get("proposed_action") is None:
+        return "escalate"
+    return "respond"
 
 
 def build_graph(checkpointer=None):
@@ -157,12 +190,18 @@ def build_graph(checkpointer=None):
     builder.add_node("retrieve", retrieve)
     builder.add_node("respond", respond)
     builder.add_node("escalate", escalate)
+    builder.add_node("propose_action", propose_action)
 
     builder.add_edge(START, "classify")
     builder.add_conditional_edges(
         "classify",
         route_after_classify,
-        {"retrieve": "retrieve", "respond": "respond", "escalate": "escalate"},
+        {"retrieve": "retrieve", "propose_action": "propose_action", "escalate": "escalate"},
+    )
+    builder.add_conditional_edges(
+        "propose_action", 
+        route_after_propose_action,
+         {"respond": "respond", "escalate": "escalate"}
     )
     builder.add_edge("retrieve", "respond")
     builder.add_edge("respond", END)
