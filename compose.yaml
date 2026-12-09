@@ -30,8 +30,22 @@ services:
       - .env
     environment:
       RESPOND_DELAY_SEC: ${RESPOND_DELAY_SEC:-0}
+      MCP_URL: http://mcp_server:8002/mcp
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      mcp_server:
+        condition: service_started
+  mcp_server:
+    build:
+      context: .
+      dockerfile: services/mcp-server/Dockerfile
+    env_file:
+      - .env
+    ports:
+      - "8002:8002"
     depends_on:
       db:
         condition: service_healthy

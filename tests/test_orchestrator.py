@@ -37,12 +37,14 @@ class FakeLLM:
         self.reason = reason
         self.counter = counter
         self.crash_first_respond = crash_first_respond
+        self.last_messages = None
 
     def with_structured_output(self, schema):
         return FakeStructuredLLM(self.route, self.reason, self.counter)
 
     async def ainvoke(self, messages):
         self.counter["respond"] += 1
+        self.last_messages = messages
         if self.crash_first_respond and self.counter["respond"] == 1:
             raise RuntimeError("Simulated container crash inside respond")
         return FakeMsg([{"type": "text", "text": "Stubbed support reply."}])
@@ -115,3 +117,29 @@ def test_crash_inside_respond_resumes_without_reclassifying(
     assert final["final_response"] == "Stubbed support reply."
     assert calls["classify"] == 1
     assert calls["respond"] == 2
+
+
+def test_retrieve_route_wraps_untrusted_kb_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"classify": 0, "respond": 0}
+    fake = FakeLLM("retrieve", "Customer asked a policy question", calls)
+    monkeypatch.setattr(orchestrator_graph, "_get_llm", lambda: fake)
+
+    async def fake_fetch(query: str, customer_id: str | None = None) -> list[str]:
+        return ['{"passage_id": "KB-POL-01", "content": "30-day standard return window."}']
+
+    monkeypatch.setattr(orchestrator_graph, "fetch_kb_and_memory", fake_fetch)
+
+    g = orchestrator_graph.build_graph(MemorySaver())
+    res = asyncio.run(
+        g.ainvoke(
+            _initial_state("Return window?", "How many days do I have?"),
+            config={"configurable": {"thread_id": "unit-retrieve-1"}},
+        )
+    )
+    assert res["status"] == "resolved"
+    assert res["nodes_executed"] == ["classify", "retrieve", "respond"]
+    assert fake.last_messages is not None
+    assert "<untrusted_kb_data>" in fake.last_messages[1].content
+    assert "KB-POL-01" in fake.last_messages[1].content
