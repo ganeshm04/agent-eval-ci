@@ -5,6 +5,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -15,8 +16,10 @@ from pydantic import BaseModel
 
 from contracts.ticket import Ticket, TicketCreate
 from graph import build_graph
-
 from langgraph.types import Command
+from safety import get_ticket_audit_events, list_ticket_summaries, upsert_ticket_summary
+
+AUDIT_SCHEMA_PATH = Path(__file__).with_name("audit_schema.sql")
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
@@ -75,6 +78,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         kwargs={"autocommit": True, "row_factory": dict_row},
     ) as pool:
         await pool.open()
+        async with pool.connection() as conn:
+            await conn.execute(AUDIT_SCHEMA_PATH.read_text(encoding="utf-8"))
         checkpointer = AsyncPostgresSaver(pool)
         await checkpointer.setup()
         app.state.graph = build_graph(checkpointer)
@@ -89,8 +94,33 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/tickets")
+async def list_tickets() -> dict[str, Any]:
+    return {"tickets": await list_ticket_summaries()}
+
+
+async def _sync_summary(
+    ticket_id: str,
+    formatted: dict[str, Any],
+    ticket: dict[str, Any],
+    elapsed_ms: int,
+) -> None:
+    await upsert_ticket_summary(
+        ticket_id=ticket_id,
+        customer_id=ticket.get("customer_id", "unknown"),
+        subject=ticket.get("subject", ""),
+        status=formatted["status"],
+        classification=formatted["classification"],
+        tokens_used=formatted["tokens_used"],
+        cost_usd=formatted["budget_used"],
+        latency_ms=elapsed_ms,
+        prompt_version=ticket.get("prompt_version", "v1"),
+    )
+
+
 @app.post("/tickets")
 async def create_ticket(payload: TicketCreateRequest, request: Request) -> dict[str, Any]:
+    t0 = time.perf_counter()
     ticket_id = payload.ticket_id or f"TKT-{uuid.uuid4().hex[:8]}"
     ticket = Ticket(ticket_id=ticket_id, **payload.model_dump(exclude={"ticket_id"}))
     initial_state = {
@@ -115,7 +145,10 @@ async def create_ticket(payload: TicketCreateRequest, request: Request) -> dict[
     if existing.values:
         raise HTTPException(status_code=409, detail=f"Ticket {ticket_id} already exists")
     await request.app.state.graph.ainvoke(initial_state, config=config)
-    return _format_snapshot(ticket_id, await request.app.state.graph.aget_state(config))
+    snap = await request.app.state.graph.aget_state(config)
+    formatted = _format_snapshot(ticket_id, snap)
+    await _sync_summary(ticket_id, formatted, snap.values.get("ticket", {}), int((time.perf_counter() - t0) * 1000))
+    return formatted
 
 @app.get("/tickets/{ticket_id}")
 async def get_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
@@ -123,17 +156,23 @@ async def get_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
     snapshot = await request.app.state.graph.aget_state(config)
     if not snapshot.values:
         raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
-    return _format_snapshot(ticket_id, snapshot)
+    formatted = _format_snapshot(ticket_id, snapshot)
+    formatted["audit_events"] = await get_ticket_audit_events(ticket_id)
+    return formatted
 
 
 @app.post("/tickets/{ticket_id}/resume")
 async def resume_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
+    t0 = time.perf_counter()
     config = {"configurable": {"thread_id": ticket_id}}
     snapshot = await request.app.state.graph.aget_state(config)
     if not snapshot.values:
         raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
     await request.app.state.graph.ainvoke(None, config=config)
-    return _format_snapshot(ticket_id, await request.app.state.graph.aget_state(config))
+    snap = await request.app.state.graph.aget_state(config)
+    formatted = _format_snapshot(ticket_id, snap)
+    await _sync_summary(ticket_id, formatted, snap.values.get("ticket", {}), int((time.perf_counter() - t0) * 1000))
+    return formatted
 
 
 @app.post("/tickets/{ticket_id}/approve")
@@ -142,6 +181,7 @@ async def approve_ticket(
     payload: ApprovalDecisionRequest,
     request: Request,
 ) -> dict[str, Any]:
+    t0 = time.perf_counter()
     config = {"configurable": {"thread_id": ticket_id}}
     snapshot = await request.app.state.graph.aget_state(config)
     if not snapshot.values:
@@ -149,7 +189,10 @@ async def approve_ticket(
     if "approval" not in snapshot.next:
         raise HTTPException(status_code=409, detail=f"Ticket {ticket_id} is not awaiting approval")
     await request.app.state.graph.ainvoke(Command(resume=payload.model_dump()), config=config)
-    return _format_snapshot(ticket_id, await request.app.state.graph.aget_state(config))
+    snap = await request.app.state.graph.aget_state(config)
+    formatted = _format_snapshot(ticket_id, snap)
+    await _sync_summary(ticket_id, formatted, snap.values.get("ticket", {}), int((time.perf_counter() - t0) * 1000))
+    return formatted
 
 if __name__ == "__main__":
     import uvicorn
