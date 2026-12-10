@@ -34,6 +34,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="hover:text-white">
                 Ticket Queue
               </Link>
+              <Link href="/approvals" className="hover:text-white">
+                Approval Inbox
+              </Link>
+              <Link href="/metrics" className="hover:text-white">
+                Cost & Metrics
+              </Link>
             </nav>
           </div>
         </header>

@@ -98,6 +98,7 @@ def test_step_budget_breach_escalates_instead_of_running_action(
                 "nodes_executed": [],
                 "final_response": "",
                 "status": "open",
+                "trace_id": None,
             },
             config={"configurable": {"thread_id": "unit-step-breach"}},
         )
@@ -164,6 +165,7 @@ def test_loop_breach_inside_graph_blocks_a2a_and_escalates(
                 "nodes_executed": [],
                 "final_response": "",
                 "status": "open",
+                "trace_id": None,
             },
             config={"configurable": {"thread_id": "unit-loop-breach"}},
         )

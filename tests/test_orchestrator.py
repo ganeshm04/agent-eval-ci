@@ -74,6 +74,7 @@ def _initial_state(subject: str, body: str) -> dict:
         "nodes_executed": [],
         "final_response": "",
         "status": "open",
+        "trace_id": None,
     }
 
 

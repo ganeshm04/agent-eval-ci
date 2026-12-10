@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from telemetry import build_trace_url, current_trace_id_hex, get_tracer, init_telemetry, set_safe_attr
 
 from fastapi import FastAPI, HTTPException, Request
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -53,6 +54,7 @@ def _format_snapshot(ticket_id: str, snapshot: Any) -> dict[str, Any]:
     interrupts = getattr(snapshot, "interrupts", ())
     pending = interrupts[0].value if interrupts else None
     status = "awaiting_approval" if pending is not None else values.get("status", "open")
+    tid = values.get("trace_id")
     return {
         "ticket_id": ticket_id,
         "status": status,
@@ -64,6 +66,8 @@ def _format_snapshot(ticket_id: str, snapshot: Any) -> dict[str, Any]:
         "tokens_used": values.get("tokens_used", 0),
         "budget_used": values.get("budget_used", 0.0),
         "breach_reason": values.get("breach_reason"),
+        "trace_id": tid,
+        "trace_url": build_trace_url(tid),
         "nodes_executed": values.get("nodes_executed", []),
         "next": list(snapshot.next),
         "final_response": values.get("final_response"),
@@ -72,6 +76,7 @@ def _format_snapshot(ticket_id: str, snapshot: Any) -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    init_telemetry()
     async with AsyncConnectionPool(
         conninfo=DATABASE_URL,
         open=False,
@@ -104,6 +109,7 @@ async def _sync_summary(
     formatted: dict[str, Any],
     ticket: dict[str, Any],
     elapsed_ms: int,
+    trace_id: str | None = None,
 ) -> None:
     await upsert_ticket_summary(
         ticket_id=ticket_id,
@@ -115,6 +121,7 @@ async def _sync_summary(
         cost_usd=formatted["budget_used"],
         latency_ms=elapsed_ms,
         prompt_version=ticket.get("prompt_version", "v1"),
+        trace_id=trace_id,
     )
 
 
@@ -139,14 +146,26 @@ async def create_ticket(payload: TicketCreateRequest, request: Request) -> dict[
         "nodes_executed": [],
         "final_response": "",
         "status": "open",
+        "trace_id":None
     }
     config = {"configurable": {"thread_id": ticket_id}}
     existing = await request.app.state.graph.aget_state(config)
     if existing.values:
         raise HTTPException(status_code=409, detail=f"Ticket {ticket_id} already exists")
-    await request.app.state.graph.ainvoke(initial_state, config=config)
-    snap = await request.app.state.graph.aget_state(config)
-    formatted = _format_snapshot(ticket_id, snap)
+    
+    with get_tracer().start_as_current_span("dispatch.ticket") as span:
+        trace_id = current_trace_id_hex()
+        set_safe_attr(span, "ticket.id", ticket_id)
+        set_safe_attr(span, "prompt.version", ticket.prompt_version)
+        await request.app.state.graph.ainvoke(
+            {**initial_state, "trace_id": trace_id},
+            config=config,
+        )
+        snap = await request.app.state.graph.aget_state(config)
+        formatted = _format_snapshot(ticket_id, snap)
+        set_safe_attr(span, "ticket.status", formatted["status"])
+        set_safe_attr(span, "ticket.tokens", formatted["tokens_used"])
+        set_safe_attr(span, "ticket.cost_usd", formatted["budget_used"])
     await _sync_summary(ticket_id, formatted, snap.values.get("ticket", {}), int((time.perf_counter() - t0) * 1000))
     return formatted
 

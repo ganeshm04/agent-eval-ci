@@ -54,3 +54,9 @@
 - **NestJS API Gateway (`services/gateway`, port `4000`):** Enforces `x-api-key` / `?apiKey=` auth (`ApiKeyGuard`), rate limiting (`@nestjs/throttler`), Zod request validation (`ZodValidationPipe`), `x-request-id` correlation headers, and `@Sse('tickets/:id/stream')`.
 - **Next.js Console (`services/dispatch-console`, port `3000`):** Named `dispatch-console` because `console` is a reserved npm core module name. Uses server-side Next.js Route Handlers (`app/api/tickets/...`) as a BFF proxy so `GATEWAY_API_KEY` stays server-only. Ticket detail client hook (`useParams()`) wrapped in `<Suspense>` for Next.js 16.5 `cacheComponents: true`.
 - **Ticket Queue Index (`tickets` Postgres table):** Stores scalar summary columns (`status`, `classification`, `tokens_used`, `cost_usd`, `latency_ms`, `trace_id`) so `GET /tickets` sorts and aggregates without deserializing msgpack checkpoint blobs.
+
+
+
+## Build Session 9 Decisions
+- **Observability (`OpenTelemetry -> Langfuse`):** `services/orchestrator/telemetry.py` configures OTLP/HTTP export to Langfuse (`/api/public/otel/v1/traces`) with `BatchSpanProcessor` and PII-redacted span attributes (`set_safe_attr`), storing 32-hex `trace_id` on `tickets` and deep-linking from Console Ticket Detail.
+- **Console Approval Inbox & Metrics:** Added `/approvals` (`app/api/tickets/[id]/approve` BFF proxy) and `/metrics` computing p50/p95 latency, cost/ticket, escalation rate, and queue counts directly from Postgres-backed summary rows.
