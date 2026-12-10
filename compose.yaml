@@ -69,5 +69,27 @@ services:
     depends_on:
       store_api:
         condition: service_started
+  gateway:
+    build: ./services/gateway
+    env_file:
+      - .env
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8000
+    ports:
+      - "4000:4000"
+    depends_on:
+      orchestrator:
+        condition: service_started
+  console:
+    build: ./services/dispatch-console
+    env_file:
+      - .env
+    environment:
+      GATEWAY_URL: http://gateway:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      gateway:
+        condition: service_started
 volumes:
   pgdata:

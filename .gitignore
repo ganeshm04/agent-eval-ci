@@ -6,3 +6,10 @@ __pycache__/
 .ruff_cache/
 ref_docs/
 practice/
+
+
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
