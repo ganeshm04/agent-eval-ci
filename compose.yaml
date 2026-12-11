@@ -50,6 +50,8 @@ services:
       dockerfile: services/mcp-server/Dockerfile
     env_file:
       - .env
+    environment:
+      MCP_RATE_LIMIT_PER_MIN: ${MCP_RATE_LIMIT_PER_MIN:-60}
     ports:
       - "8002:8002"
     depends_on:

@@ -8,6 +8,10 @@ from typing import Any
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 PHONE_RE = re.compile(r"(?:\+?\d[\d\-\s().]{7,}\d)")
 CARD_OR_SSN_RE = re.compile(r"\b(?:\d[ -]*?){13,19}\b|\b\d{3}-\d{2}-\d{4}\b")
+# Attack markers that should never be written raw into an audit row.
+SQL_INJECTION_RE = re.compile(
+    r"(?i)\b(?:drop\s+table|truncate\s+table|delete\s+from|alter\s+table|union\s+select|insert\s+into)\b"
+)
 
 
 @dataclass(frozen=True)
@@ -20,10 +24,11 @@ class BudgetConfig:
 
 
 def redact_pii(text: str) -> str:
-    """Replace emails, card/SSN numbers, and phone numbers in text with placeholders."""
+    """Replace PII and log-injection markers in text with placeholders."""
     cleaned = EMAIL_RE.sub("[EMAIL]", text)
     cleaned = CARD_OR_SSN_RE.sub("[ID_NUMBER]", cleaned)
     cleaned = PHONE_RE.sub("[PHONE]", cleaned)
+    cleaned = SQL_INJECTION_RE.sub("[SQL_INJECTION]", cleaned)
     return cleaned
 
 

@@ -8,11 +8,10 @@ from collections import defaultdict, deque
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
-from mcp.server.transport_security import TransportSecuritySettings
-
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -109,6 +108,15 @@ async def list_sources() -> list[dict[str, Any]]:
             return await cur.fetchall()
 
 
+def _bearer_challenge(error: str | None = None) -> str:
+    """RFC 6750 Bearer challenge used on every 401 response."""
+    scopes = " ".join(sorted({scope for scopes in TOKEN_SCOPES.values() for scope in scopes}))
+    challenge = f'Bearer realm="mcp", scope="{scopes}"'
+    if error:
+        challenge += f', error="{error}"'
+    return challenge
+
+
 class MCPAuthRateLimitMiddleware:
     """ASGI middleware enforcing Bearer auth, token scopes, and rate limits on /mcp."""
 
@@ -123,14 +131,22 @@ class MCPAuthRateLimitMiddleware:
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         auth = headers.get(b"authorization", b"").decode("utf-8")
         if not auth.startswith("Bearer "):
-            res = JSONResponse({"error": "Missing Bearer token"}, status_code=401)
+            res = JSONResponse(
+                {"error": "Missing Bearer token"},
+                status_code=401,
+                headers={"WWW-Authenticate": _bearer_challenge()},
+            )
             await res(scope, receive, send)
             return
 
         token = auth.removeprefix("Bearer ").strip()
         scopes = TOKEN_SCOPES.get(token)
         if scopes is None:
-            res = JSONResponse({"error": "Invalid MCP token"}, status_code=401)
+            res = JSONResponse(
+                {"error": "Invalid MCP token"},
+                status_code=401,
+                headers={"WWW-Authenticate": _bearer_challenge("invalid_token")},
+            )
             await res(scope, receive, send)
             return
 

@@ -1,0 +1,35 @@
+# Known MCP conformance failures for the MemoraAI tools-only server.
+#
+# The server intentionally exposes three read-only tools and no resources,
+# prompts, logging, completion, sampling or elicitation handlers. The official
+# suite still runs those scenarios and fails when the optional test fixtures are
+# absent. Keep this list tight: any scenario that starts passing must be removed
+# or the conformance run fails as a stale baseline.
+#
+# Run with:
+#   npx @modelcontextprotocol/conformance server \
+#     --url http://127.0.0.1:8004/mcp --suite active \
+#     --expected-failures docs/mcp-conformance-baseline.yml
+
+server:
+  - logging-set-level
+  - completion-complete
+  - tools-call-image
+  - tools-call-audio
+  - tools-call-embedded-resource
+  - tools-call-mixed-content
+  - tools-call-with-logging
+  - tools-call-with-progress
+  - tools-call-sampling
+  - tools-call-elicitation
+  - elicitation-sep1034-defaults
+  - elicitation-sep1330-enums
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  - resources-subscribe
+  - resources-unsubscribe
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
