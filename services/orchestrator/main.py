@@ -7,18 +7,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from telemetry import build_trace_url, current_trace_id_hex, get_tracer, init_telemetry, set_safe_attr
 
 from fastapi import FastAPI, HTTPException, Request
+from graph import build_graph
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.types import Command
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
+from safety import get_ticket_audit_events, list_ticket_summaries, upsert_ticket_summary
+from telemetry import build_trace_url, current_trace_id_hex, get_tracer, init_telemetry, set_safe_attr
 
 from contracts.ticket import Ticket, TicketCreate
-from graph import build_graph
-from langgraph.types import Command
-from safety import get_ticket_audit_events, list_ticket_summaries, upsert_ticket_summary
 
 AUDIT_SCHEMA_PATH = Path(__file__).with_name("audit_schema.sql")
 

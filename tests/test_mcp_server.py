@@ -1,13 +1,12 @@
 import asyncio
 import json
 
-import httpx2
 import httpx
-import pytest
+import httpx2
+import main as mcp_main
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-import main as mcp_main
 from policy.mcp_tool_hashes import HASH_FILE, collect_tool_hashes
 
 MCP_URL = "http://127.0.0.1:8002/mcp"

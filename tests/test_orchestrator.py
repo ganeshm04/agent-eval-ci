@@ -1,15 +1,12 @@
 import asyncio
 
-import pytest
-from langgraph.checkpoint.memory import MemorySaver
-
 import graph as orchestrator_graph
-
-
+import pytest
 from a2a_client import ActionAgentUnavailableError, _strip_json_fences
-from contracts.action import ActionParameters, ActionProposal
-
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
+
+from contracts.action import ActionParameters, ActionProposal
 from policy.rules import PolicyDecision
 
 

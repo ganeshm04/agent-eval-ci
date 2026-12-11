@@ -3,9 +3,9 @@ import os
 from typing import Any
 
 import httpx
+from guardrails import redact_data
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
-from guardrails import redact_data
 
 from contracts.action import ActionProposal
 from policy.rules import OrderSnapshot, PolicyDecision, evaluate_refund_policy
