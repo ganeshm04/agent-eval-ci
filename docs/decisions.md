@@ -60,3 +60,12 @@
 ## Build Session 9 Decisions
 - **Observability (`OpenTelemetry -> Langfuse`):** `services/orchestrator/telemetry.py` configures OTLP/HTTP export to Langfuse (`/api/public/otel/v1/traces`) with `BatchSpanProcessor` and PII-redacted span attributes (`set_safe_attr`), storing 32-hex `trace_id` on `tickets` and deep-linking from Console Ticket Detail.
 - **Console Approval Inbox & Metrics:** Added `/approvals` (`app/api/tickets/[id]/approve` BFF proxy) and `/metrics` computing p50/p95 latency, cost/ticket, escalation rate, and queue counts directly from Postgres-backed summary rows.
+
+
+
+## Build Session 10 Decisions
+- **L2 Tool Vetting (2026-12-11 PyPI check):**
+  - Adopted `pytest-llm-replay==0.1.3` (`2026-10-30`, MIT, >=3.10) after verifying offline replay against `ChatGoogleGenerativeAI` with dummy key (`17 replayed, 0 missing`).
+  - Rejected `mcp-recorder` (`2026-03-06`, >90d stale), `llm-rewind` (`2026-05-25`, >90d stale), `ciagent` (`2026-07-27`, >90d stale), and `agentci-eval` (`2026-06-29`, missing license). Kept `standin` (`2026-09-06`) as backup.
+  - Built in-house `evals/cassettes.py` + `httpx.MockTransport` fault harness for MCP, A2A, and `store_api` L2 replay.
+- **L0-L2 Offline CI Suite:** Added `ruff.toml`, `evals/schema.py`, starter `evals/golden_tickets.jsonl` (`normal`, `adversarial`, `unanswerable`, `edge`), `tests/test_10_static.py`, and `tests/test_l2_replay.py` (including MCP timeout, A2A 500 retry, and Store 429 fault injection). Also wrapped `retrieve()` MCP calls in `graph.py` with `try/except` to escalate cleanly on timeouts.

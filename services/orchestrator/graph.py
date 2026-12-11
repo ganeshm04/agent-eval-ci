@@ -1,21 +1,10 @@
 import asyncio
 import operator
 import os
-from typing import Annotated, Any, Literal
-from typing_extensions import TypedDict
 import time
-
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langgraph.graph import END, START, StateGraph
-from langgraph.types import interrupt
-from pydantic import BaseModel, Field
-from telemetry import get_tracer, set_safe_attr
+from typing import Annotated, Any, Literal
 
 from a2a_client import ActionAgentUnavailableError, request_action_proposal
-from mcp_client import fetch_kb_and_memory
-from safety import execute_store_refund, record_audit_event, verify_refund_with_policy
-
 from guardrails import (
     BudgetConfig,
     check_budget_breach,
@@ -23,6 +12,15 @@ from guardrails import (
     redact_pii,
     tool_call_signature,
 )
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+from mcp_client import fetch_kb_and_memory
+from pydantic import BaseModel, Field
+from safety import execute_store_refund, record_audit_event, verify_refund_with_policy
+from telemetry import get_tracer, set_safe_attr
+from typing_extensions import TypedDict
 
 
 class OrchestratorState(TypedDict):
@@ -162,10 +160,27 @@ async def retrieve(state: OrchestratorState) -> dict[str, Any]:
                 "breach_reason": breach,
                 "nodes_executed": ["retrieve"],
             }
-        passages = await fetch_kb_and_memory(
-            query=query,
-            customer_id=ticket.get("customer_id"),
-        )
+        try:
+            passages = await fetch_kb_and_memory(
+                query=query,
+                customer_id=ticket.get("customer_id"),
+            )
+        except Exception as exc:
+            err = f"Knowledge base unavailable: {exc}"
+            set_safe_attr(span, "guard.breach", err)
+            await record_audit_event(
+                ticket_id=ticket.get("ticket_id", ""),
+                event_type="escalated",
+                actor="orchestrator",
+                details={"error": err},
+            )
+            return {
+                "retrieved_passages": [],
+                "steps_used": 1,
+                "tool_calls": [sig],
+                "breach_reason": err,
+                "nodes_executed": ["retrieve"],
+            }
         set_safe_attr(span, "retrieve.passages_count", len(passages))
         return {
             "retrieved_passages": passages,

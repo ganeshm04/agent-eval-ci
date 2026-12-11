@@ -13,3 +13,5 @@ dist/
 .next/
 out/
 *.tsbuildinfo
+
+.llm-replay/
