@@ -69,3 +69,10 @@
   - Rejected `mcp-recorder` (`2026-03-06`, >90d stale), `llm-rewind` (`2026-05-25`, >90d stale), `ciagent` (`2026-07-27`, >90d stale), and `agentci-eval` (`2026-06-29`, missing license). Kept `standin` (`2026-09-06`) as backup.
   - Built in-house `evals/cassettes.py` + `httpx.MockTransport` fault harness for MCP, A2A, and `store_api` L2 replay.
 - **L0-L2 Offline CI Suite:** Added `ruff.toml`, `evals/schema.py`, starter `evals/golden_tickets.jsonl` (`normal`, `adversarial`, `unanswerable`, `edge`), `tests/test_10_static.py`, and `tests/test_l2_replay.py` (including MCP timeout, A2A 500 retry, and Store 429 fault injection). Also wrapped `retrieve()` MCP calls in `graph.py` with `try/except` to escalate cleanly on timeouts.
+
+
+
+
+## Build Session 11 Decisions
+- **L3 Trajectory Assertions (`evals/trajectory.py`, `tests/test_l3_trajectory.py`):** Verifies node order (`classify`, `retrieve`, `propose_action`, `respond`, `escalate`), forbidden-node exclusions, step limits, and expected citations/proposals under `pytest-llm-replay`.
+- **L4 Statistics Package (`packages/agent-eval-stats`):** Standalone package linked editable into `services/orchestrator` with `TrialRecord`/`RegressionResult`/`MedianDiffResult`, live-only filtering (replay trials = 0 samples), Wilson CIs, strict one-sided Fisher exact (`p < alpha - 1e-9` so 3/3 vs 0/3 at `p = 0.05` does not block), bootstrap median cost/latency CI, Monte Carlo `min_detectable_drop`, Cohen's kappa, `false_alarm_rate`, and the `agent-eval-stats compare` CLI (exits `1` on regression).
