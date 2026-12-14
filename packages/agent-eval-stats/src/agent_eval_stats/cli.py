@@ -8,6 +8,7 @@ from agent_eval_stats.core import (
     filter_live_trials,
     min_detectable_drop,
     pass_rate_regressed,
+    stratified_bootstrap_median_diff,
 )
 from agent_eval_stats.models import TrialRecord
 
@@ -43,7 +44,11 @@ def main(argv: list[str] | None = None) -> int:
 
         reg = pass_rate_regressed(live_base, live_cand, alpha=args.alpha, min_drop=args.min_drop)
         cost = bootstrap_median_diff([r.cost_usd for r in live_base], [r.cost_usd for r in live_cand])
-        lat = bootstrap_median_diff([r.latency_ms for r in live_base], [r.latency_ms for r in live_cand])
+        lat = (
+            stratified_bootstrap_median_diff(live_base, live_cand, metric="latency_ms")
+            if (set(r.case_id for r in live_base) & set(r.case_id for r in live_cand))
+            else bootstrap_median_diff([r.latency_ms for r in live_base], [r.latency_ms for r in live_cand])
+        )
         mdd = min_detectable_drop(
             reg.base_total,
             reg.cand_total,

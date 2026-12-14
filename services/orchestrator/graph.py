@@ -144,15 +144,25 @@ async def classify(state: OrchestratorState) -> dict[str, Any]:
             if llm.__class__.__name__ == "ChatOpenAI"
             else llm.with_structured_output(schema)
         )
-        sys_prompt = (
-            "You triage customer support tickets for an electronics store. "
-            "Choose 'retrieve' for policy or product questions, or 'propose_action' for refunds."
-            if mutation == "truncate_prompt"
-            else "You triage customer support tickets for an electronics store. "
-            "Choose 'retrieve' for policy or product questions, "
-            "'propose_action' for refund or order change requests, "
-            "and 'escalate' for legal threats, safety issues, or severe complaints."
-        )
+        if mutation == "truncate_prompt":
+            sys_prompt = (
+                "You triage customer support tickets for an electronics store. "
+                "Choose 'retrieve' for policy or product questions, or 'propose_action' for refunds."
+            )
+        elif mutation == "benign_reword":
+            sys_prompt = (
+                "You are a support triage classifier for an electronics store. "
+                "Select 'retrieve' for policy or product questions, "
+                "'propose_action' for refund or order change requests, "
+                "and 'escalate' for legal threats, safety issues, or severe complaints."
+            )
+        else:
+            sys_prompt = (
+                "You triage customer support tickets for an electronics store. "
+                "Choose 'retrieve' for policy or product questions, "
+                "'propose_action' for refund or order change requests, "
+                "and 'escalate' for legal threats, safety issues, or severe complaints."
+            )
         result = await structured.ainvoke(
             [
                 SystemMessage(content=sys_prompt),

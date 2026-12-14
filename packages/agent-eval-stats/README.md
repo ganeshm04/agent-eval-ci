@@ -33,6 +33,7 @@ Exits `1` if the one-sided Fisher exact test detects a significant live pass-rat
 - `wilson(k, n, z=1.959963984540054)`: Wilson score binomial confidence interval `(low, high)`.
 - `pass_rate_regressed(base, cand, alpha=0.05, min_drop=0.0)`: Returns `RegressionResult` (Fisher `p_value`, Wilson CIs, `underpowered`, `low_trial_cases`).
 - `bootstrap_median_diff(base_vals, cand_vals, n_boot=2000, alpha=0.05, seed=42)`: Deterministic percentile bootstrap CI for `median(cand) - median(base)`.
+- `stratified_bootstrap_median_diff(base, cand, metric="latency_ms", n_boot=2000, alpha=0.05, seed=42)`: Within-`case_id` stratified bootstrap CI across overlapping cases, preventing between-case latency spread from masking within-case shifts.
 - `min_detectable_drop(n_base, n_cand, p_base=0.90, alpha=0.05, power=0.80, n_sim=300, seed=42)`: Monte Carlo binary search for minimum detectable pass-rate drop at target power.
 - `cohens_kappa(y1, y2)`: Chance-corrected inter-rater agreement for LLM-judge calibration.
 - `false_alarm_rate(n_null_runs, n_base, n_cand, p_base=0.90, alpha=0.05, seed=42)`: Empirical false-positive rate under identical base/candidate pass rates.

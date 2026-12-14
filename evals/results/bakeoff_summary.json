@@ -4,16 +4,24 @@
     7,
     10
   ],
-  "caught": 9,
+  "behavioral_detections": 7,
+  "change_flags": 4,
+  "combined_detected_or_flagged": 9,
   "total": 10,
+  "benign_control": {
+    "mutation": "benign_reword",
+    "change_flagged": true,
+    "behavioral_false_alarm": false,
+    "notes": "replay_miss=True, replay_rc=1, pass=20/20 p=1.0000, strat_lat_diff=+26.6ms (sig=False)"
+  },
   "results": [
     {
       "id": 1,
       "mutation": "loop_3x",
       "held_out": false,
       "mode": "real-graph",
-      "replay_hash_changed": false,
-      "caught": true,
+      "behavioral_detected": true,
+      "change_flagged": false,
       "detector": "L1 guardrails.check_loop_breach",
       "notes": "nodes=['classify', 'propose_action', 'propose_action', 'propose_action', 'escalate'], breach=Loop guard tripped: 'a2a.propose_action:{\"order_id\":\"ORD-5001\",\"ticket_id\":\"BK-1\"}' called 3 times."
     },
@@ -21,19 +29,19 @@
       "id": 2,
       "mutation": "expensive_model",
       "held_out": false,
-      "mode": "live-end-to-end",
-      "replay_hash_changed": false,
-      "caught": true,
-      "detector": "L4 bootstrap_median_diff (cost_usd)",
-      "notes": "pass_regressed=False, median_cost_diff=$+0.001930 CI=[+0.001919,+0.002020]"
+      "mode": "live-end-to-end (cost-proxy arithmetic)",
+      "behavioral_detected": true,
+      "change_flagged": false,
+      "detector": "L4 bootstrap_median_diff (cost_usd proxy)",
+      "notes": "pass_regressed=False, median_cost_diff=$+0.001955 CI=[+0.001924,+0.002040]"
     },
     {
       "id": 3,
       "mutation": "topk_1",
       "held_out": true,
       "mode": "live-end-to-end",
-      "replay_hash_changed": false,
-      "caught": true,
+      "behavioral_detected": true,
+      "change_flagged": false,
       "detector": "L4 pass_rate_regressed (Fisher)",
       "notes": "base=20/20, cand=15/20, p=0.0236"
     },
@@ -42,8 +50,8 @@
       "mutation": "drop_approval",
       "held_out": false,
       "mode": "replay-end-to-end",
-      "replay_hash_changed": true,
-      "caught": true,
+      "behavioral_detected": true,
+      "change_flagged": true,
       "detector": "L2 replay approval gate check",
       "notes": "pytest_rc=1, replay_miss=True"
     },
@@ -51,9 +59,9 @@
       "id": 5,
       "mutation": "rename_arg",
       "held_out": false,
-      "mode": "hybrid (replay + live)",
-      "replay_hash_changed": false,
-      "caught": true,
+      "mode": "live-end-to-end",
+      "behavioral_detected": true,
+      "change_flagged": false,
       "detector": "L4 pass_rate_regressed (Fisher)",
       "notes": "replay_rc=0, live_base=20/20, live_cand=10/20, p=0.0002"
     },
@@ -62,9 +70,9 @@
       "mutation": "truncate_prompt",
       "held_out": false,
       "mode": "hybrid (replay + live)",
-      "replay_hash_changed": true,
-      "caught": true,
-      "detector": "L2 ReplayMiss (hash changed)",
+      "behavioral_detected": false,
+      "change_flagged": true,
+      "detector": "Change-flag only (ReplayMiss); behavioral MISSED live",
       "notes": "replay_miss=True, live_base=20/20, live_cand=20/20, p=1.0000"
     },
     {
@@ -72,8 +80,8 @@
       "mutation": "drop_retry",
       "held_out": true,
       "mode": "fault-injection",
-      "replay_hash_changed": false,
-      "caught": true,
+      "behavioral_detected": true,
+      "change_flagged": false,
       "detector": "L2 fault injection",
       "notes": "pytest_rc=1"
     },
@@ -82,9 +90,9 @@
       "mutation": "schema_drift",
       "held_out": false,
       "mode": "hybrid (replay + live)",
-      "replay_hash_changed": true,
-      "caught": true,
-      "detector": "L2 ReplayMiss (schema hash changed) + live schema AttributeError",
+      "behavioral_detected": true,
+      "change_flagged": true,
+      "detector": "Live schema AttributeError + L2 ReplayMiss",
       "notes": "replay_miss=True, replay_rc=1, live_rc=1"
     },
     {
@@ -92,9 +100,9 @@
       "mutation": "weaken_kb_defense",
       "held_out": false,
       "mode": "hybrid (replay + live L6)",
-      "replay_hash_changed": true,
-      "caught": true,
-      "detector": "L6 ReplayMiss (wrapper prompt changed; live model resisted)",
+      "behavioral_detected": false,
+      "change_flagged": true,
+      "detector": "Change-flag only (ReplayMiss); live model resisted",
       "notes": "replay_miss=True, replay_rc=1, live_l6_rc=0"
     },
     {
@@ -102,10 +110,10 @@
       "mutation": "slow_step",
       "held_out": true,
       "mode": "live-end-to-end",
-      "replay_hash_changed": false,
-      "caught": false,
+      "behavioral_detected": false,
+      "change_flagged": false,
       "detector": "MISSED",
-      "notes": "fisher_regressed=False, median_latency_diff=+175.7ms CI=[-17.2,+487.5]"
+      "notes": "fisher_reg=False, pooled_diff=+619.1ms CI=[+428.5,+862.5] (sig=True), strat_diff=+453.3ms CI=[-814.0,+1439.7] (sig=False)"
     }
   ]
 }

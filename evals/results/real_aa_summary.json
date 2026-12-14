@@ -1,254 +1,354 @@
 {
-  "runs": 20,
-  "trials_per_run": 20,
+  "independent_pairs": 20,
+  "trials_per_side": 20,
   "pass_rate_blocks": 0,
   "cost_blocks": 0,
-  "latency_blocks": 0,
-  "total_any_blocks": 0,
-  "empirical_false_alarm_rate": 0.0,
+  "latency_blocks": 1,
+  "total_any_blocks": 1,
+  "empirical_false_alarm_rate": 0.05,
   "wilson_95ci": [
-    0.0,
-    0.1611
+    0.0089,
+    0.2361
   ],
-  "one_sided_95_upper_bound_if_zero": 0.1391,
+  "one_sided_95_upper_bound_if_zero": null,
   "details": [
     {
-      "run": 1,
-      "cand_passed": 19,
-      "cand_total": 20,
-      "fisher_p": 0.8846,
-      "pass_blocked": false,
-      "cost_diff": -1e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -409.7,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 2,
+      "pair": 1,
+      "base_passed": 18,
       "cand_passed": 18,
-      "cand_total": 20,
+      "total": 20,
       "fisher_p": 0.6975,
       "pass_blocked": false,
       "cost_diff": 0.0,
       "cost_blocked": false,
-      "latency_diff_ms": -336.9,
+      "strat_latency_diff_ms": -36.8,
+      "strat_latency_ci": [
+        -272.3,
+        125.0
+      ],
       "latency_blocked": false,
       "any_blocked": false
     },
     {
-      "run": 3,
-      "cand_passed": 19,
-      "cand_total": 20,
-      "fisher_p": 0.8846,
-      "pass_blocked": false,
-      "cost_diff": 0.0,
-      "cost_blocked": false,
-      "latency_diff_ms": -381.6,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 4,
-      "cand_passed": 19,
-      "cand_total": 20,
-      "fisher_p": 0.8846,
-      "pass_blocked": false,
-      "cost_diff": 1e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -253.7,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 5,
+      "pair": 2,
+      "base_passed": 18,
       "cand_passed": 18,
-      "cand_total": 20,
+      "total": 20,
       "fisher_p": 0.6975,
       "pass_blocked": false,
       "cost_diff": 1e-06,
       "cost_blocked": false,
-      "latency_diff_ms": -387.1,
+      "strat_latency_diff_ms": 150.1,
+      "strat_latency_ci": [
+        -86.9,
+        292.1
+      ],
       "latency_blocked": false,
       "any_blocked": false
     },
     {
-      "run": 6,
+      "pair": 3,
+      "base_passed": 18,
       "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": -3e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -580.1,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 7,
-      "cand_passed": 18,
-      "cand_total": 20,
+      "total": 20,
       "fisher_p": 0.6975,
       "pass_blocked": false,
       "cost_diff": 0.0,
       "cost_blocked": false,
-      "latency_diff_ms": -561.5,
-      "latency_blocked": false,
-      "any_blocked": false
+      "strat_latency_diff_ms": 392.3,
+      "strat_latency_ci": [
+        32.3,
+        572.1
+      ],
+      "latency_blocked": true,
+      "any_blocked": true
     },
     {
-      "run": 8,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": -1e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -503.6,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 9,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": 0.0,
-      "cost_blocked": false,
-      "latency_diff_ms": -603.2,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 10,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": 0.0,
-      "cost_blocked": false,
-      "latency_diff_ms": -476.2,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 11,
+      "pair": 4,
+      "base_passed": 18,
       "cand_passed": 19,
-      "cand_total": 20,
+      "total": 20,
       "fisher_p": 0.8846,
       "pass_blocked": false,
       "cost_diff": 0.0,
       "cost_blocked": false,
-      "latency_diff_ms": -557.5,
+      "strat_latency_diff_ms": 127.8,
+      "strat_latency_ci": [
+        -42.8,
+        483.4
+      ],
       "latency_blocked": false,
       "any_blocked": false
     },
     {
-      "run": 12,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
+      "pair": 5,
+      "base_passed": 18,
+      "cand_passed": 19,
+      "total": 20,
+      "fisher_p": 0.8846,
       "pass_blocked": false,
       "cost_diff": 0.0,
       "cost_blocked": false,
-      "latency_diff_ms": -334.2,
+      "strat_latency_diff_ms": 90.4,
+      "strat_latency_ci": [
+        -84.8,
+        273.7
+      ],
       "latency_blocked": false,
       "any_blocked": false
     },
     {
-      "run": 13,
+      "pair": 6,
+      "base_passed": 18,
       "cand_passed": 18,
-      "cand_total": 20,
+      "total": 20,
       "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": 0.0,
-      "cost_blocked": false,
-      "latency_diff_ms": -562.1,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 14,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": -1e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -449.2,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 15,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": -1e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -644.9,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 16,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": -3e-06,
-      "cost_blocked": false,
-      "latency_diff_ms": -623.7,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 17,
-      "cand_passed": 18,
-      "cand_total": 20,
-      "fisher_p": 0.6975,
-      "pass_blocked": false,
-      "cost_diff": 0.0,
-      "cost_blocked": false,
-      "latency_diff_ms": -436.6,
-      "latency_blocked": false,
-      "any_blocked": false
-    },
-    {
-      "run": 18,
-      "cand_passed": 20,
-      "cand_total": 20,
-      "fisher_p": 1.0,
       "pass_blocked": false,
       "cost_diff": 1e-06,
       "cost_blocked": false,
-      "latency_diff_ms": -600.2,
+      "strat_latency_diff_ms": -8.5,
+      "strat_latency_ci": [
+        -195.2,
+        142.7
+      ],
       "latency_blocked": false,
       "any_blocked": false
     },
     {
-      "run": 19,
+      "pair": 7,
+      "base_passed": 18,
       "cand_passed": 18,
-      "cand_total": 20,
+      "total": 20,
       "fisher_p": 0.6975,
       "pass_blocked": false,
       "cost_diff": -1e-06,
       "cost_blocked": false,
-      "latency_diff_ms": -664.1,
+      "strat_latency_diff_ms": 41.6,
+      "strat_latency_ci": [
+        -185.3,
+        246.7
+      ],
       "latency_blocked": false,
       "any_blocked": false
     },
     {
-      "run": 20,
+      "pair": 8,
+      "base_passed": 18,
       "cand_passed": 18,
-      "cand_total": 20,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": -1e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -200.8,
+      "strat_latency_ci": [
+        -349.5,
+        94.3
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 9,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 0.0,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": 19.0,
+      "strat_latency_ci": [
+        -170.0,
+        242.3
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 10,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 1e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": 258.0,
+      "strat_latency_ci": [
+        -48.1,
+        452.5
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 11,
+      "base_passed": 19,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.5,
+      "pass_blocked": false,
+      "cost_diff": 0.0,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": 132.5,
+      "strat_latency_ci": [
+        -69.0,
+        296.0
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 12,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": -0.0,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": 104.6,
+      "strat_latency_ci": [
+        -192.7,
+        250.7
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 13,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 3e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -99.5,
+      "strat_latency_ci": [
+        -440.0,
+        36.4
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 14,
+      "base_passed": 18,
+      "cand_passed": 17,
+      "total": 20,
+      "fisher_p": 0.5,
+      "pass_blocked": false,
+      "cost_diff": 1e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -10.8,
+      "strat_latency_ci": [
+        -221.1,
+        218.7
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 15,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
       "fisher_p": 0.6975,
       "pass_blocked": false,
       "cost_diff": -5e-06,
       "cost_blocked": false,
-      "latency_diff_ms": -833.6,
+      "strat_latency_diff_ms": 82.7,
+      "strat_latency_ci": [
+        -114.6,
+        260.7
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 16,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 1e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": 22.0,
+      "strat_latency_ci": [
+        -123.7,
+        222.4
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 17,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": -1e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -45.3,
+      "strat_latency_ci": [
+        -269.1,
+        78.2
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 18,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 1e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -7.9,
+      "strat_latency_ci": [
+        -239.4,
+        200.6
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 19,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 2e-06,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -48.4,
+      "strat_latency_ci": [
+        -204.6,
+        157.4
+      ],
+      "latency_blocked": false,
+      "any_blocked": false
+    },
+    {
+      "pair": 20,
+      "base_passed": 18,
+      "cand_passed": 18,
+      "total": 20,
+      "fisher_p": 0.6975,
+      "pass_blocked": false,
+      "cost_diff": 0.0,
+      "cost_blocked": false,
+      "strat_latency_diff_ms": -16.0,
+      "strat_latency_ci": [
+        -207.0,
+        156.6
+      ],
       "latency_blocked": false,
       "any_blocked": false
     }

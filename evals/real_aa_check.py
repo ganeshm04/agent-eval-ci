@@ -3,14 +3,19 @@ import asyncio
 import json
 from pathlib import Path
 
-from agent_eval_stats.core import bootstrap_median_diff, pass_rate_regressed, wilson
+from agent_eval_stats.core import (
+    bootstrap_median_diff,
+    pass_rate_regressed,
+    stratified_bootstrap_median_diff,
+    wilson,
+)
 
 from evals.run_live_eval import _load_cases, _run_case_trial
 
 OUT_PATH = Path("evals/results/real_aa_summary.json")
 
 
-async def _run_suite_once(cases: list, run_idx: int) -> list:
+async def _run_suite_once(cases: list) -> list:
     sem = asyncio.Semaphore(4)
 
     async def one(case, t_idx: int):
@@ -23,8 +28,7 @@ async def _run_suite_once(cases: list, run_idx: int) -> list:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Empirical A/A check running unchanged suite N times through full gate.")
-    parser.add_argument("--baseline", type=Path, default=Path("evals/baseline_live.jsonl"))
+    parser = argparse.ArgumentParser(description="Empirical A/A check with warm-up discard and independent pairs.")
     parser.add_argument("--golden", type=Path, default=Path("evals/golden_tickets.jsonl"))
     parser.add_argument("--runs", type=int, default=20)
     args = parser.parse_args()
@@ -39,13 +43,16 @@ def main() -> int:
 
     async def run_all() -> None:
         nonlocal pass_blocks, cost_blocks, lat_blocks, any_blocks
-        # Record reference A run under identical concurrency harness so A/A compares like-for-like
-        base = await _run_suite_once(cases, 0)
+        # Discard 1 warm-up run to eliminate cold-start connection/pool latency bias
+        _ = await _run_suite_once(cases)
+
         for r_idx in range(1, args.runs + 1):
-            cand = await _run_suite_once(cases, r_idx)
-            reg = pass_rate_regressed(base, cand, alpha=0.05)
-            cost = bootstrap_median_diff([r.cost_usd for r in base], [r.cost_usd for r in cand])
-            lat = bootstrap_median_diff([r.latency_ms for r in base], [r.latency_ms for r in cand])
+            base_i = await _run_suite_once(cases)
+            cand_i = await _run_suite_once(cases)
+
+            reg = pass_rate_regressed(base_i, cand_i, alpha=0.05)
+            cost = bootstrap_median_diff([r.cost_usd for r in base_i], [r.cost_usd for r in cand_i])
+            lat = stratified_bootstrap_median_diff(base_i, cand_i, metric="latency_ms")
 
             pb = bool(reg.regressed)
             cb = bool(cost.significant_increase)
@@ -58,26 +65,32 @@ def main() -> int:
             any_blocks += int(blocked)
 
             row = {
-                "run": r_idx,
+                "pair": r_idx,
+                "base_passed": reg.base_passed,
                 "cand_passed": reg.cand_passed,
-                "cand_total": reg.cand_total,
+                "total": reg.cand_total,
                 "fisher_p": round(reg.p_value, 4),
                 "pass_blocked": pb,
                 "cost_diff": round(cost.diff, 6),
                 "cost_blocked": cb,
-                "latency_diff_ms": round(lat.diff, 1),
+                "strat_latency_diff_ms": round(lat.diff, 1),
+                "strat_latency_ci": [round(lat.ci_low, 1), round(lat.ci_high, 1)],
                 "latency_blocked": lb,
                 "any_blocked": blocked,
             }
             details.append(row)
-            print(f"A/A run {r_idx:2d}/{args.runs}: pass={reg.cand_passed}/{reg.cand_total} cost_blk={cb} lat_blk={lb} any={blocked}")
+            print(
+                f"A/A pair {r_idx:2d}/{args.runs}: base={reg.base_passed}/{reg.base_total} "
+                f"cand={reg.cand_passed}/{reg.cand_total} cost_blk={cb} "
+                f"strat_lat_diff={lat.diff:+.1f}ms lat_blk={lb} any={blocked}"
+            )
 
     asyncio.run(run_all())
     lo, hi = wilson(any_blocks, args.runs)
     upper_rule_of_zero = round(1.0 - (0.05 ** (1.0 / args.runs)), 4) if any_blocks == 0 else None
     summary = {
-        "runs": args.runs,
-        "trials_per_run": len(cases) * 5,
+        "independent_pairs": args.runs,
+        "trials_per_side": len(cases) * 5,
         "pass_rate_blocks": pass_blocks,
         "cost_blocks": cost_blocks,
         "latency_blocks": lat_blocks,
@@ -89,7 +102,10 @@ def main() -> int:
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(f"Empirical A/A summary: {any_blocks}/{args.runs} blocked ({summary['empirical_false_alarm_rate']:.1%}), wilson_95={summary['wilson_95ci']}, zero_bound={upper_rule_of_zero}")
+    print(
+        f"Independent A/A summary: {any_blocks}/{args.runs} blocked ({summary['empirical_false_alarm_rate']:.1%}), "
+        f"wilson_95={summary['wilson_95ci']}, zero_bound={upper_rule_of_zero}"
+    )
     return 0
 
 

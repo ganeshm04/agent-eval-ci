@@ -8,6 +8,7 @@ from agent_eval_stats.core import (
     false_alarm_rate,
     min_detectable_drop,
     pass_rate_regressed,
+    stratified_bootstrap_median_diff,
     wilson,
 )
 from agent_eval_stats.models import TrialRecord
@@ -119,3 +120,27 @@ def test_cli_compare_returns_nonzero_on_regression(tmp_path: Path) -> None:
 
     assert cli_main(["compare", str(base_file), str(cand_ok)]) == 0
     assert cli_main(["compare", str(base_file), str(cand_bad)]) == 1
+
+
+def test_stratified_bootstrap_catches_shift_when_pooled_is_swamped() -> None:
+    base = [
+        TrialRecord(case_id="FAST", trial_id=i, passed=True, cost_usd=0.0001, latency_ms=100.0 + i * 10, mode="live")
+        for i in range(5)
+    ] + [
+        TrialRecord(case_id="SLOW", trial_id=i, passed=True, cost_usd=0.0001, latency_ms=5000.0 + i * 10, mode="live")
+        for i in range(5)
+    ]
+    cand = [
+        TrialRecord(case_id="FAST", trial_id=i, passed=True, cost_usd=0.0001, latency_ms=500.0 + i * 10, mode="live")
+        for i in range(5)
+    ] + [
+        TrialRecord(case_id="SLOW", trial_id=i, passed=True, cost_usd=0.0001, latency_ms=5400.0 + i * 10, mode="live")
+        for i in range(5)
+    ]
+
+    pooled = bootstrap_median_diff([r.latency_ms for r in base], [r.latency_ms for r in cand])
+    strat = stratified_bootstrap_median_diff(base, cand, metric="latency_ms")
+
+    assert pooled.significant_increase is False
+    assert strat.significant_increase is True
+    assert strat.diff == pytest.approx(400.0)

@@ -55,6 +55,8 @@ jobs:
       - name: L2 Replay & L3 Trajectory & L6 Safety (Offline Replay)
         env:
           PYTHONPATH: ".:services/orchestrator"
+          LLM_PROVIDER: "deepseek"
+          DEEPSEEK_API_KEY: "dummy-ci-key"
           GOOGLE_API_KEY: "dummy-ci-key"
         run: |
           uv --project services/orchestrator run python -m pytest -v tests/test_l2_replay.py --llm-mode=replay --junitxml=reports/l2_replay.xml

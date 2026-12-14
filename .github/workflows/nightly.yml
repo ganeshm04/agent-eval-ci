@@ -24,22 +24,23 @@ jobs:
           uv --project packages/agent-eval-stats sync --frozen
           uv --project services/orchestrator sync --frozen
 
-      - name: Check Gemini API secret
+      - name: Check DeepSeek API secret
         id: check_key
         run: |
-          if [ -n "${{ secrets.GOOGLE_API_KEY }}" ]; then
+          if [ -n "${{ secrets.DEEPSEEK_API_KEY }}" ]; then
             echo "has_key=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_key=false" >> "$GITHUB_OUTPUT"
-            echo "GOOGLE_API_KEY secret not set; skipping live LLM steps." >> "$GITHUB_STEP_SUMMARY"
+            echo "DEEPSEEK_API_KEY secret not set; skipping live LLM steps." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Run Live L3, L6, and L4 5-Trial Eval
         if: steps.check_key.outputs.has_key == 'true'
         env:
           PYTHONPATH: ".:services/orchestrator"
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-          LLM_MODEL: "gemini-3.5-flash-lite"
+          LLM_PROVIDER: "deepseek"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LLM_MODEL: "deepseek-chat"
         run: |
           mkdir -p reports
           uv --project services/orchestrator run python -m pytest -v tests/test_l3_trajectory.py --llm-mode=off

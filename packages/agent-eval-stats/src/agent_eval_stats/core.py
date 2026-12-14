@@ -118,6 +118,66 @@ def bootstrap_median_diff(
     )
 
 
+def stratified_bootstrap_median_diff(
+    base: list[TrialRecord],
+    cand: list[TrialRecord],
+    *,
+    metric: str = "latency_ms",
+    n_boot: int = 2000,
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> MedianDiffResult:
+    """Within-case stratified bootstrap CI for mean across cases of (median(cand_c) - median(base_c))."""
+    if metric not in ("latency_ms", "cost_usd"):
+        raise ValueError("metric must be 'latency_ms' or 'cost_usd'")
+    if n_boot <= 0:
+        raise ValueError("n_boot must be positive.")
+
+    live_base = filter_live_trials(base)
+    live_cand = filter_live_trials(cand)
+    base_by_case: dict[str, list[float]] = {}
+    cand_by_case: dict[str, list[float]] = {}
+    for r in live_base:
+        base_by_case.setdefault(r.case_id, []).append(float(getattr(r, metric)))
+    for r in live_cand:
+        cand_by_case.setdefault(r.case_id, []).append(float(getattr(r, metric)))
+
+    common = sorted(set(base_by_case) & set(cand_by_case))
+    if not common:
+        raise ValueError("No overlapping live case_ids between baseline and candidate.")
+
+    rng = random.Random(seed)
+    boot_diffs: list[float] = []
+    for _ in range(n_boot):
+        case_shifts = [
+            median(rng.choices(cand_by_case[cid], k=len(cand_by_case[cid])))
+            - median(rng.choices(base_by_case[cid], k=len(base_by_case[cid])))
+            for cid in common
+        ]
+        boot_diffs.append(sum(case_shifts) / len(common))
+
+    boot_diffs.sort()
+    lo_idx = max(0, int((alpha / 2.0) * n_boot))
+    hi_idx = min(n_boot - 1, int((1.0 - alpha / 2.0) * n_boot) - 1)
+    base_meds = [median(base_by_case[cid]) for cid in common]
+    cand_meds = [median(cand_by_case[cid]) for cid in common]
+    base_est = float(sum(base_meds) / len(common))
+    cand_est = float(sum(cand_meds) / len(common))
+    ci_low = float(boot_diffs[lo_idx])
+    ci_high = float(boot_diffs[hi_idx])
+
+    return MedianDiffResult(
+        base_median=base_est,
+        cand_median=cand_est,
+        diff=cand_est - base_est,
+        ci_low=ci_low,
+        ci_high=ci_high,
+        significant_increase=ci_low > FLOAT_TOL,
+        n_base=sum(len(base_by_case[cid]) for cid in common),
+        n_cand=sum(len(cand_by_case[cid]) for cid in common),
+    )
+
+
 def _simulated_power(
     n_base: int,
     n_cand: int,
