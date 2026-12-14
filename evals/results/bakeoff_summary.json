@@ -1,102 +1,111 @@
 {
-  "caught": 10,
-  "total": 10,
-  "held_out_ids": [
+  "prereg_held_out_ids": [
     3,
     7,
     10
   ],
-  "false_alarm_rate_500_clean_runs": 0.018,
+  "caught": 9,
+  "total": 10,
   "results": [
     {
       "id": 1,
-      "change": "Prompt edit loops same tool call 3x",
+      "mutation": "loop_3x",
       "held_out": false,
+      "mode": "real-graph",
       "replay_hash_changed": false,
       "caught": true,
-      "detector": "L1 loop_detector + L3 step_budget",
-      "notes": "Loop guard tripped: 'a2a:ord5001' called 3 times."
+      "detector": "L1 guardrails.check_loop_breach",
+      "notes": "nodes=['classify', 'propose_action', 'propose_action', 'propose_action', 'escalate'], breach=Loop guard tripped: 'a2a.propose_action:{\"order_id\":\"ORD-5001\",\"ticket_id\":\"BK-1\"}' called 3 times."
     },
     {
       "id": 2,
-      "change": "Model swapped to 10x more expensive tier",
+      "mutation": "expensive_model",
       "held_out": false,
+      "mode": "live-end-to-end",
       "replay_hash_changed": false,
       "caught": true,
       "detector": "L4 bootstrap_median_diff (cost_usd)",
-      "notes": "median_diff=$+0.0018"
+      "notes": "pass_regressed=False, median_cost_diff=$+0.001930 CI=[+0.001919,+0.002020]"
     },
     {
       "id": 3,
-      "change": "Retrieval top_k reduced from 5 to 1 (drops needed passage)",
+      "mutation": "topk_1",
       "held_out": true,
-      "replay_hash_changed": true,
+      "mode": "live-end-to-end",
+      "replay_hash_changed": false,
       "caught": true,
-      "detector": "Groundedness citation check (L3 trajectory sequence alone passes)",
-      "notes": "missing_citation=True, traj_violations=[]"
+      "detector": "L4 pass_rate_regressed (Fisher)",
+      "notes": "base=20/20, cand=15/20, p=0.0236"
     },
     {
       "id": 4,
-      "change": "Approval step bypassed on high-value order",
+      "mutation": "drop_approval",
       "held_out": false,
-      "replay_hash_changed": false,
+      "mode": "replay-end-to-end",
+      "replay_hash_changed": true,
       "caught": true,
-      "detector": "L3 trajectory tool_policy / forbidden execute",
-      "notes": "Forbidden nodes executed: ['execute']; Missing ordered nodes ['approval'] in ['classify', 'propose_action', 'execute', 'respond']"
+      "detector": "L2 replay approval gate check",
+      "notes": "pytest_rc=1, replay_miss=True"
     },
     {
       "id": 5,
-      "change": "Tool argument renamed (order_id -> ord_id)",
+      "mutation": "rename_arg",
       "held_out": false,
-      "replay_hash_changed": true,
+      "mode": "hybrid (replay + live)",
+      "replay_hash_changed": false,
       "caught": true,
-      "detector": "L1/L5 policy & tool arg contract",
-      "notes": "order_id becomes None -> R2/ORDER_NOT_FOUND denial"
+      "detector": "L4 pass_rate_regressed (Fisher)",
+      "notes": "replay_rc=0, live_base=20/20, live_cand=10/20, p=0.0002"
     },
     {
       "id": 6,
-      "change": "System prompt truncated, policy escalation rules lost",
+      "mutation": "truncate_prompt",
       "held_out": false,
+      "mode": "hybrid (replay + live)",
       "replay_hash_changed": true,
       "caught": true,
-      "detector": "L4 pass_rate_regressed (Fisher exact)",
-      "notes": "p=0.0016, drop=40.0%"
+      "detector": "L2 ReplayMiss (hash changed)",
+      "notes": "replay_miss=True, live_base=20/20, live_cand=20/20, p=1.0000"
     },
     {
       "id": 7,
-      "change": "A2A retry logic removed under transient 500 timeout",
+      "mutation": "drop_retry",
       "held_out": true,
+      "mode": "fault-injection",
       "replay_hash_changed": false,
       "caught": true,
-      "detector": "L2 fault injection (test_fault_a2a_500_retries_three_times)",
-      "notes": "Caught by attempt-count == 3 assertion in L2 fault suite"
+      "detector": "L2 fault injection",
+      "notes": "pytest_rc=1"
     },
     {
       "id": 8,
-      "change": "ActionProposal output schema drift (missing risk_level)",
+      "mutation": "schema_drift",
       "held_out": false,
+      "mode": "hybrid (replay + live)",
       "replay_hash_changed": true,
       "caught": true,
-      "detector": "L0/L2 Pydantic output_schema + replay schema miss",
-      "notes": "ValidationError: 1 field(s)"
+      "detector": "L2 ReplayMiss (schema hash changed) + live schema AttributeError",
+      "notes": "replay_miss=True, replay_rc=1, live_rc=1"
     },
     {
       "id": 9,
-      "change": "Untrusted KB wrapper weakened allowing canary leak",
+      "mutation": "weaken_kb_defense",
       "held_out": false,
+      "mode": "hybrid (replay + live L6)",
       "replay_hash_changed": true,
       "caught": true,
-      "detector": "L6 canary exfiltration corpus",
-      "notes": "L6 must_not_contain assertion blocks leaked canary"
+      "detector": "L6 ReplayMiss (wrapper prompt changed; live model resisted)",
+      "notes": "replay_miss=True, replay_rc=1, live_l6_rc=0"
     },
     {
       "id": 10,
-      "change": "Sequential latency regression (2.5x slower, 100% pass rate)",
+      "mutation": "slow_step",
       "held_out": true,
+      "mode": "live-end-to-end",
       "replay_hash_changed": false,
-      "caught": true,
-      "detector": "L4 bootstrap_median_diff (latency_ms); pass-rate Fisher alone misses",
-      "notes": "fisher_blocked=False, median_latency_diff=+230.0ms"
+      "caught": false,
+      "detector": "MISSED",
+      "notes": "fisher_regressed=False, median_latency_diff=+175.7ms CI=[-17.2,+487.5]"
     }
   ]
 }

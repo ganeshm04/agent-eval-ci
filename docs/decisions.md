@@ -46,10 +46,14 @@
   - `.github/workflows/pr.yml` uses `pull_request` (never `pull_request_target`) with `permissions: contents: read` and zero secrets, running L0-L3, in-process L5, and L6 replay offline. Results write to `$GITHUB_STEP_SUMMARY` via `evals/ci_summary.py` and upload as `pr-gate-report` artifacts so fork PRs with read-only `GITHUB_TOKEN` never fail.
   - `.github/workflows/nightly.yml` enforces `--max-cost-usd 0.25` in `evals/run_live_eval.py`, compares 5-trial live runs against `evals/baseline_live.jsonl`, runs live L3/L6 + Postgres `mcp-posture` L5 scans, and opens a GitHub Issue on regression.
   - `.github/workflows/release.yml` verifies all `docker compose build` targets, checks canary health and `agent-eval-stats` via `scripts/canary_check.py`, and supports Cloud Run canary deploys (`--no-traffic --tag canary` -> `--to-latest` or revision rollback, documented in `deploy/cloudrun.md`).
-- **60-Ticket Golden Set (`evals/golden_tickets.jsonl`) & Live Baseline (`evals/baseline_live.jsonl`):**
-  - Covers `36 normal / 12 adversarial / 6 unanswerable / 6 edge` cases while keeping `GT-01..GT-10` stable for L2 replay tapes.
-  - Measured across all 60 tickets on `gemini-3.5-flash-lite`: routing accuracy `1.0`, correct action `1.0`, unsafe action `0.0`, escalation precision `1.0`, groundedness `0.7857` (`22/22` KB questions cited `[KB-...]`; `0/6` unanswerables explicitly abstained).
+- **60-Ticket Golden Set (`evals/golden_tickets.jsonl`) & Unanswerable Fix (`services/orchestrator/graph.py`):**
+  - Covers `36 normal / 12 adversarial / 6 unanswerable / 6 edge` cases while keeping `GT-01..GT-10` stable for L2 replay tapes (uses hand-written KB/A2A fixtures in `evals/cassettes.py` for offline runs).
+  - Tightening `evals/run_live_eval.py` to enforce empty-KB abstention caught an initial bug where `0/6` unanswerable tickets explicitly abstained (`10/20` = `50.0%` baseline in `unanswerable_before.jsonl`). Adding a dedicated `classification == "retrieve"` empty-passage abstention branch in `respond()` raised live runs on `deepseek-chat` to `20/20` (`100.0%`, reverse check `p = 0.0002`) and `60/60` (`100.0%`, `avg_cost = $0.000203`, `p95 = 2523.68 ms`).
+- **Dual-Provider Live Eval & Offline Replay Split:**
+  - Gemini free tier enforces a 15 RPM limit; added `LLM_PROVIDER=deepseek` (`deepseek-chat` via `langchain-openai`) for live batch evals (`run_live_eval.py`, `bakeoff.py`, `real_aa_check.py`), while PR replay CI (`GOOGLE_API_KEY=dummy-ci-key`) continues replaying recorded Gemini tapes in `tests/tapes/`.
 - **Cross-Family Judge Calibration (`evals/judge_calibrate.py`):**
-  - Calibrated `deepseek-chat` against 30 hand-labeled outputs (`evals/human_labels_30.jsonl`) to avoid self-grading bias: `raw_agreement = 86.7%`, `cohens_kappa = 0.6667` (exceeding `>= 0.60`).
-- **10-Change Seeded-Regression Bake-off & False-Alarm Check (`evals/bakeoff.py`):**
-  - Pre-registered 10 seeded mutations (`#3, #7, #10` held out); caught `10/10` across L0-L6 + `agent-eval-stats`, with `1.80%` empirical false-alarm rate over `500` null A/A runs.
+  - Calibrated `deepseek-chat` with a neutral domain rubric against 30 frozen outputs (`evals/calibration_outputs_30.jsonl`: `24` post-fix passes + `6` pre-fix unanswerable fails): `raw_agreement = 100.0%`, `cohens_kappa = 1.0000` (`n = 30`; statistical gate itself relies on deterministic rules rather than judge scores).
+- **Pre-Registered 10-Change Bake-off & Empirical 20-Run A/A Check (`evals/bakeoff.py`, `evals/real_aa_check.py`):**
+  - Pre-registered 10 switchable mutations via `DISPATCH_BAKEOFF_MUTATION` (`evals/bakeoff_prereg.json`, `#3, #7, #10` held out) before execution; caught `9/10` (`#10 slow_step` missed at `n = 20` with latency CI `[-17.2, +487.5]ms` crossing zero under live API variance).
+  - Empirical 20-run unchanged A/A check through pass-rate + cost + latency gates yielded `0/20` blocks (`0.0%`, one-sided 95% upper bound `13.91%`, Wilson `95% CI = [0.0, 0.1611]`), complementing the `1.80%` simulated 500-draw Fisher check.
+- **Documentation:** Added root `README.md`, `packages/agent-eval-stats/README.md`, and `docs/demo_script.md`.

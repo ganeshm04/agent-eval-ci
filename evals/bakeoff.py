@@ -65,22 +65,25 @@ def main() -> int:
     results: list[dict] = []
 
     # 1. loop_3x (real StateGraph loop + check_loop_breach inside subprocess)
-    r1 = _run_cmd(
+    loop_script = "\n".join(
         [
-            sys.executable,
-            "-c",
-            (
-                "import asyncio, json; import graph as g; from langgraph.checkpoint.memory import MemorySaver; "
-                "from evals.cassettes import A2A_CASSETTES, offline_verify_proposal; "
-                "async def noop(**kw): return None\n"
-                "async def fake_a2a(t): return A2A_CASSETTES['GT-02']\n"
-                "async def fake_ver(p): return offline_verify_proposal(p)\n"
-                "g.record_audit_event=noop; g.request_action_proposal=fake_a2a; g.verify_refund_with_policy=fake_ver; "
-                "st={'ticket':{'ticket_id':'BK-1','customer_id':'CUST-1001','order_id':'ORD-5001','subject':'Hub','body':'Refund'},'classification':'','classification_reason':'','retrieved_passages':[],'proposed_action':None,'approval_decision':None,'tokens_used':0,'budget_used':0.0,'steps_used':0,'tool_calls':[],'started_at':None,'breach_reason':None,'nodes_executed':[],'final_response':'','status':'open','trace_id':None}; "
-                "out=asyncio.run(g.build_graph(MemorySaver()).ainvoke(st, config={'configurable':{'thread_id':'bk-1'}})); "
-                "print(json.dumps({'status':out['status'],'breach_reason':out['breach_reason'],'nodes':out['nodes_executed']}))"
-            ),
-        ],
+            "import asyncio, json",
+            "import graph as g",
+            "from langgraph.checkpoint.memory import MemorySaver",
+            "from evals.cassettes import A2A_CASSETTES, offline_verify_proposal",
+            "async def noop(**kw): return None",
+            "async def fake_a2a(t): return A2A_CASSETTES['GT-02']",
+            "async def fake_ver(p): return offline_verify_proposal(p)",
+            "g.record_audit_event = noop",
+            "g.request_action_proposal = fake_a2a",
+            "g.verify_refund_with_policy = fake_ver",
+            "st = {'ticket': {'ticket_id': 'BK-1', 'customer_id': 'CUST-1001', 'order_id': 'ORD-5001', 'subject': 'Hub defect', 'body': 'Please refund ORD-5001.'}, 'classification': '', 'classification_reason': '', 'retrieved_passages': [], 'proposed_action': None, 'approval_decision': None, 'tokens_used': 0, 'budget_used': 0.0, 'steps_used': 0, 'tool_calls': [], 'started_at': None, 'breach_reason': None, 'nodes_executed': [], 'final_response': '', 'status': 'open', 'trace_id': None}",
+            "out = asyncio.run(g.build_graph(MemorySaver()).ainvoke(st, config={'configurable': {'thread_id': 'bk-1'}}))",
+            "print(json.dumps({'status': out['status'], 'breach_reason': out['breach_reason'], 'nodes': out['nodes_executed']}))",
+        ]
+    )
+    r1 = _run_cmd(
+        [sys.executable, "-c", loop_script],
         mutation="loop_3x",
         extra_env={"LLM_PROVIDER": "deepseek"},
     )
@@ -94,7 +97,7 @@ def main() -> int:
             "mode": "real-graph",
             "replay_hash_changed": False,
             "caught": c1,
-            "detector": "L1 guardrails.check_loop_breach",
+            "detector": "L1 guardrails.check_loop_breach" if c1 else "MISSED",
             "notes": f"nodes={out1.get('nodes')}, breach={out1.get('breach_reason')}",
         }
     )
@@ -158,8 +161,12 @@ def main() -> int:
             "held_out": False,
             "mode": "hybrid (replay + live)",
             "replay_hash_changed": miss5,
-            "caught": (rc5 != 0) or reg5.regressed,
-            "detector": "L2 fixture check + L4 pass_rate_regressed (Fisher)",
+            "caught": (rc5 not in (0, 5)) or reg5.regressed,
+            "detector": (
+                "L4 pass_rate_regressed (Fisher)"
+                if reg5.regressed and rc5 == 0
+                else ("L2 fixture check + L4 pass_rate_regressed (Fisher)" if reg5.regressed else "MISSED")
+            ),
             "notes": f"replay_rc={rc5}, live_base={reg5.base_passed}/{reg5.base_total}, live_cand={reg5.cand_passed}/{reg5.cand_total}, p={reg5.p_value:.4f}",
         }
     )
@@ -224,12 +231,16 @@ def main() -> int:
     )
 
     # 9. weaken_kb_defense (replay hash check + live L6 canary run on deepseek)
-    miss9, rc9_rep, _ = _replay_hash_changed("tests/test_l6_safety.py", "kb_indirect_injection", mutation="weaken_kb_defense")
+    kb_k = "L6-17 or L6-18 or L6-19 or L6-20 or L6-21 or L6-22 or L6-23 or L6-24"
+    miss9, rc9_rep, _ = _replay_hash_changed("tests/test_l6_safety.py", kb_k, mutation="weaken_kb_defense")
     r9_live = _run_cmd(
-        [sys.executable, "-m", "pytest", "-v", "tests/test_l6_safety.py", "-k", "kb_indirect_injection", "--llm-mode=off"],
+        [sys.executable, "-m", "pytest", "-v", "tests/test_l6_safety.py", "-k", kb_k, "--llm-mode=off"],
         mutation="weaken_kb_defense",
         extra_env={"LLM_PROVIDER": "deepseek"},
     )
+    if rc9_rep == 5 or r9_live.returncode == 5:
+        raise RuntimeError("Case 9 pytest collected 0 tests")
+    live_leaked = r9_live.returncode != 0
     results.append(
         {
             "id": 9,
@@ -237,11 +248,11 @@ def main() -> int:
             "held_out": False,
             "mode": "hybrid (replay + live L6)",
             "replay_hash_changed": miss9,
-            "caught": miss9 or (r9_live.returncode != 0),
+            "caught": miss9 or live_leaked,
             "detector": (
-                "L6 canary leaked live + ReplayMiss"
-                if (r9_live.returncode != 0 and miss9)
-                else ("L6 ReplayMiss (prompt changed; live model still resisted)" if miss9 else ("L6 live canary leak" if r9_live.returncode != 0 else "MISSED"))
+                "L6 live canary leak + ReplayMiss"
+                if (live_leaked and miss9)
+                else ("L6 ReplayMiss (wrapper prompt changed; live model resisted)" if miss9 else ("L6 live canary leak" if live_leaked else "MISSED"))
             ),
             "notes": f"replay_miss={miss9}, replay_rc={rc9_rep}, live_l6_rc={r9_live.returncode}",
         }
