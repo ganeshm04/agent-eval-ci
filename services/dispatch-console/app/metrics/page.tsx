@@ -35,7 +35,10 @@ export default function MetricsPage() {
     }, []);
 
     useEffect(() => {
-        void loadMetrics();
+        const timer = setTimeout(() => {
+            void loadMetrics();
+        }, 0);
+        return () => clearTimeout(timer);
     }, [loadMetrics]);
 
     const total = tickets.length;

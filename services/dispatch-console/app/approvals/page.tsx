@@ -56,7 +56,10 @@ export default function ApprovalsPage() {
   }, []);
 
   useEffect(() => {
-    void loadApprovals();
+    const timer = setTimeout(() => {
+      void loadApprovals();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadApprovals]);
 
   async function decide(ticketId: string, approved: boolean) {

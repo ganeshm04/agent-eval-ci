@@ -58,7 +58,10 @@ function TicketDetailContent() {
   }, [ticketId]);
 
   useEffect(() => {
-    void loadDetail();
+    const timer = setTimeout(() => {
+      void loadDetail();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadDetail]);
 
   if (error) {

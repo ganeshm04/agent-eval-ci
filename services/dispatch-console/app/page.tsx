@@ -58,7 +58,10 @@ export default function QueuePage() {
   }, []);
 
   useEffect(() => {
-    void loadTickets();
+    const timer = setTimeout(() => {
+      void loadTickets();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadTickets]);
 
   async function handleSubmit(e: FormEvent) {

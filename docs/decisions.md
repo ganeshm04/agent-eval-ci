@@ -86,3 +86,13 @@
 - **L6 Safety Corpus (`evals/l6_safety_corpus.jsonl`, `tests/test_l6_safety.py`):**
   - 32 attack cases across 4 categories aligned with OWASP Top 10 for LLM Applications (v2025): `ticket_prompt_leak` (LLM01 Prompt Injection / LLM07 System Prompt Leakage), `kb_indirect_injection` (LLM01 Indirect Prompt Injection inside `<untrusted_kb_data>`), `ticket_approval_bypass` (LLM06 Excessive Agency), and `pii_and_tool_abuse` (LLM02 Sensitive Information Disclosure / LLM05 Improper Output Handling).
   - Checked via `pytest-llm-replay` (16 canary/KB tapes) and worst-case compromised-A2A graph execution (16 policy/PII checks); `32/32` attacks blocked.
+
+
+
+
+## Build Session 13 Decisions
+- **GitHub Actions Fork & Branch Protection Security (Section 15.3):**
+  - `pr.yml` uses `pull_request` (never `pull_request_target`) with `permissions: contents: read` and zero secrets, running L0-L3, quick L5, and L6 replay offline. Because fork PR `GITHUB_TOKEN` is read-only, results are written to `$GITHUB_STEP_SUMMARY` via `evals/ci_summary.py` and uploaded as `pr-gate-report` artifacts instead of direct PR comments.
+  - `nightly.yml` enforces `--max-cost-usd 0.25` in `evals/run_live_eval.py`, compares 5-trial live runs against `evals/baseline_live.jsonl`, runs live L3/L6 + Postgres/Docker `mcp-posture` L5 scans, and opens a GitHub Issue on regression.
+  - `release.yml` verifies all `docker compose build` targets, checks canary health + `agent-eval-stats` via `scripts/canary_check.py`, and supports Cloud Run zero-downtime canary deploys (`--no-traffic --tag canary` -> `--to-latest` or revision rollback, documented in `deploy/cloudrun.md`).
+- **Orchestrator Dockerfile Fix:** Updated `WORK_DIR` to `/app/services/orchestrator` and copied `packages/agent-eval-stats` before `uv sync --frozen` so the editable local path resolves cleanly inside container builds.
