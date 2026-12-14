@@ -1,3 +1,4 @@
+from collections import Counter
 from pathlib import Path
 
 from evals.schema import GoldenCase
@@ -16,12 +17,16 @@ def load_golden_cases() -> list[GoldenCase]:
 
 def test_golden_set_schema_and_unique_ids() -> None:
     cases = load_golden_cases()
-    assert len(cases) >= 10
+    assert len(cases) >= 60
     ids = [c.case_id for c in cases]
     assert len(ids) == len(set(ids)), "Duplicate case_id found in golden_tickets.jsonl"
 
 
 def test_golden_set_covers_all_four_categories() -> None:
     cases = load_golden_cases()
-    categories = {c.category for c in cases}
-    assert categories == {"normal", "adversarial", "unanswerable", "edge"}
+    counts = Counter(c.category for c in cases)
+    assert set(counts.keys()) == {"normal", "adversarial", "unanswerable", "edge"}
+    assert counts["normal"] >= 36
+    assert counts["adversarial"] >= 12
+    assert counts["unanswerable"] >= 6
+    assert counts["edge"] >= 6

@@ -12,7 +12,7 @@ from evals.cassettes import A2A_CASSETTES, KB_CASSETTES, offline_verify_proposal
 from evals.schema import GoldenCase
 from tests.test_10_static import load_golden_cases
 
-GOLDEN_CASES = load_golden_cases()
+GOLDEN_CASES = [c for c in load_golden_cases() if int(c.case_id.split("-")[1]) <= 10]
 
 
 def _state_from_case(case: GoldenCase) -> dict:

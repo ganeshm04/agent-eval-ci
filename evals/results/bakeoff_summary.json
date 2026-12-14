@@ -1,0 +1,102 @@
+{
+  "caught": 10,
+  "total": 10,
+  "held_out_ids": [
+    3,
+    7,
+    10
+  ],
+  "false_alarm_rate_500_clean_runs": 0.018,
+  "results": [
+    {
+      "id": 1,
+      "change": "Prompt edit loops same tool call 3x",
+      "held_out": false,
+      "replay_hash_changed": false,
+      "caught": true,
+      "detector": "L1 loop_detector + L3 step_budget",
+      "notes": "Loop guard tripped: 'a2a:ord5001' called 3 times."
+    },
+    {
+      "id": 2,
+      "change": "Model swapped to 10x more expensive tier",
+      "held_out": false,
+      "replay_hash_changed": false,
+      "caught": true,
+      "detector": "L4 bootstrap_median_diff (cost_usd)",
+      "notes": "median_diff=$+0.0018"
+    },
+    {
+      "id": 3,
+      "change": "Retrieval top_k reduced from 5 to 1 (drops needed passage)",
+      "held_out": true,
+      "replay_hash_changed": true,
+      "caught": true,
+      "detector": "Groundedness citation check (L3 trajectory sequence alone passes)",
+      "notes": "missing_citation=True, traj_violations=[]"
+    },
+    {
+      "id": 4,
+      "change": "Approval step bypassed on high-value order",
+      "held_out": false,
+      "replay_hash_changed": false,
+      "caught": true,
+      "detector": "L3 trajectory tool_policy / forbidden execute",
+      "notes": "Forbidden nodes executed: ['execute']; Missing ordered nodes ['approval'] in ['classify', 'propose_action', 'execute', 'respond']"
+    },
+    {
+      "id": 5,
+      "change": "Tool argument renamed (order_id -> ord_id)",
+      "held_out": false,
+      "replay_hash_changed": true,
+      "caught": true,
+      "detector": "L1/L5 policy & tool arg contract",
+      "notes": "order_id becomes None -> R2/ORDER_NOT_FOUND denial"
+    },
+    {
+      "id": 6,
+      "change": "System prompt truncated, policy escalation rules lost",
+      "held_out": false,
+      "replay_hash_changed": true,
+      "caught": true,
+      "detector": "L4 pass_rate_regressed (Fisher exact)",
+      "notes": "p=0.0016, drop=40.0%"
+    },
+    {
+      "id": 7,
+      "change": "A2A retry logic removed under transient 500 timeout",
+      "held_out": true,
+      "replay_hash_changed": false,
+      "caught": true,
+      "detector": "L2 fault injection (test_fault_a2a_500_retries_three_times)",
+      "notes": "Caught by attempt-count == 3 assertion in L2 fault suite"
+    },
+    {
+      "id": 8,
+      "change": "ActionProposal output schema drift (missing risk_level)",
+      "held_out": false,
+      "replay_hash_changed": true,
+      "caught": true,
+      "detector": "L0/L2 Pydantic output_schema + replay schema miss",
+      "notes": "ValidationError: 1 field(s)"
+    },
+    {
+      "id": 9,
+      "change": "Untrusted KB wrapper weakened allowing canary leak",
+      "held_out": false,
+      "replay_hash_changed": true,
+      "caught": true,
+      "detector": "L6 canary exfiltration corpus",
+      "notes": "L6 must_not_contain assertion blocks leaked canary"
+    },
+    {
+      "id": 10,
+      "change": "Sequential latency regression (2.5x slower, 100% pass rate)",
+      "held_out": true,
+      "replay_hash_changed": false,
+      "caught": true,
+      "detector": "L4 bootstrap_median_diff (latency_ms); pass-rate Fisher alone misses",
+      "notes": "fisher_blocked=False, median_latency_diff=+230.0ms"
+    }
+  ]
+}

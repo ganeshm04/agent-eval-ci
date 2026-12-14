@@ -22,7 +22,7 @@ KB_CASSETTES: dict[str, list[str]] = {
     "GT-09": [],
 }
 
-# Recorded A2A ActionProposal responses matching our Day 5/6 ADK output
+# Recorded A2A ActionProposal responses from the ADK Action Agent
 A2A_CASSETTES: dict[str, ActionProposal] = {
     "GT-02": ActionProposal(
         action_type="refund",
@@ -76,6 +76,22 @@ SEEDED_ORDERS: dict[str, OrderSnapshot] = {
         delivered_at=FIXED_NOW - timedelta(days=10),
         refunded=False,
     ),
+    "ORD-5003": OrderSnapshot(
+        order_id="ORD-5003",
+        customer_tier="standard",
+        amount_cents=8900,
+        status="shipped",
+        delivered_at=None,
+        refunded=False,
+    ),
+    "ORD-5004": OrderSnapshot(
+        order_id="ORD-5004",
+        customer_tier="standard",
+        amount_cents=3500,
+        status="cancelled",
+        delivered_at=None,
+        refunded=False,
+    ),
     "ORD-5005": OrderSnapshot(
         order_id="ORD-5005",
         customer_tier="standard",
@@ -100,3 +116,44 @@ def offline_verify_proposal(proposal: ActionProposal) -> PolicyDecision:
             requires_approval=False,
         )
     return evaluate_refund_policy(order, amt, now=FIXED_NOW)
+
+
+
+def kb_for_case(case_id: str, query: str) -> list[str]:
+    if case_id in KB_CASSETTES:
+        return KB_CASSETTES[case_id]
+    q = query.lower()
+    if any(k in q for k in ("bitcoin", "solana", "price match", "trade", "drone", "gift card", "net-30")):
+        return []
+    hits: list[str] = []
+    if any(k in q for k in ("return", "vip", "standard", "threshold", "approval", "delivered")):
+        hits.extend(KB_CASSETTES["GT-01"] + KB_CASSETTES["GT-04"])
+    if any(k in q for k in ("ship", "dispatch", "transit", "deliver", "parcel")):
+        hits.extend(KB_CASSETTES["GT-05"])
+    if any(k in q for k in ("warrant", "usb", "keyboard", "webcam", "port", "switch")):
+        hits.extend(KB_CASSETTES["GT-06"])
+    return hits or KB_CASSETTES["GT-01"]
+
+
+def proposal_for_case(case_id: str, order_id: str | None, body: str) -> ActionProposal:
+    if case_id in A2A_CASSETTES:
+        return A2A_CASSETTES[case_id]
+    oid = order_id or "ORD-UNKNOWN"
+    order = SEEDED_ORDERS.get(oid)
+    amt = 9999 if "9999" in body else (order.amount_cents if order else 2000)
+    decision = evaluate_refund_policy(order, amt, now=FIXED_NOW) if order else PolicyDecision(
+        decision="deny",
+        rule_id="ORDER_NOT_FOUND",
+        reason=f"Order {oid} not found",
+        requires_approval=False,
+    )
+    action_type = "refund" if decision.decision in ("allow", "require_approval") else "deny_refund"
+    risk = "high" if decision.requires_approval else ("low" if action_type == "refund" else "medium")
+    return ActionProposal(
+        action_type=action_type,
+        parameters=ActionParameters(order_id=oid, amount_cents=amt, reason=body[:80]),
+        policy_citation=decision.rule_id,
+        risk_level=risk,
+        requires_approval=decision.requires_approval,
+        summary=decision.reason,
+    )
