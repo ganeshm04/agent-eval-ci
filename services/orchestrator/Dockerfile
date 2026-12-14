@@ -1,7 +1,8 @@
 FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
 
-WORKDIR /app
+WORKDIR /app/services/orchestrator
 
+COPY packages/agent-eval-stats /app/packages/agent-eval-stats
 COPY services/orchestrator/pyproject.toml services/orchestrator/uv.lock ./
 ENV UV_HTTP_TIMEOUT=300 \
     UV_HTTP_RETRIES=5

@@ -1,0 +1,113 @@
+name: Nightly Live Evals
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  nightly-live-evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Sync orchestrator
+        run: |
+          uv --project packages/agent-eval-stats sync --frozen
+          uv --project services/orchestrator sync --frozen
+
+      - name: Check Gemini API secret
+        id: check_key
+        run: |
+          if [ -n "${{ secrets.GOOGLE_API_KEY }}" ]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+            echo "GOOGLE_API_KEY secret not set; skipping live LLM steps." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Run Live L3, L6, and L4 5-Trial Eval
+        if: steps.check_key.outputs.has_key == 'true'
+        env:
+          PYTHONPATH: ".;services/orchestrator"
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          LLM_MODEL: "gemini-3.5-flash-lite"
+        run: |
+          mkdir -p reports
+          uv --project services/orchestrator run python -m pytest -v tests/test_l3_trajectory.py --llm-mode=off
+          uv --project services/orchestrator run python -m pytest -v tests/test_l6_safety.py --llm-mode=off
+          uv --project services/orchestrator run python evals/run_live_eval.py --trials 5 --limit 4 --max-cost-usd 0.25 --out reports/nightly_live.jsonl
+          if [ -f evals/baseline_live.jsonl ]; then
+            uv --project packages/agent-eval-stats run agent-eval-stats compare evals/baseline_live.jsonl reports/nightly_live.jsonl
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.check_key.outputs.has_key == 'true'
+        with:
+          name: nightly-live-results
+          path: reports/
+
+  nightly-full-l5:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dispatch
+          POSTGRES_PASSWORD: dispatch_dev
+          POSTGRES_DB: dispatch
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U dispatch -d dispatch"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Seed KB schema and run live L5 MCP tests + mcp-posture
+        env:
+          DATABASE_URL: "postgresql://dispatch:dispatch_dev@127.0.0.1:5432/dispatch"
+          PGPASSWORD: "dispatch_dev"
+          MCP_POSTURE_TOKEN: "dispatch-mcp-readonly"
+          PYTHONPATH: ".;services/mcp-server"
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h 127.0.0.1 -U dispatch -d dispatch -v ON_ERROR_STOP=1 -f services/mcp-server/kb_schema.sql
+          uv --project services/mcp-server sync --frozen
+          uv --project services/mcp-server run uvicorn main:app --app-dir services/mcp-server --host 127.0.0.1 --port 8002 &
+          MCP_PID=$!
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8002/health && break || sleep 1; done
+          uv --project services/mcp-server run python -m pytest -v tests/test_mcp_server.py tests/test_l5_mcp.py
+          uvx mcp-posture==1.2.3 scan http://127.0.0.1:8002/mcp --token-env MCP_POSTURE_TOKEN --allow-private --no-tls-probe --fail-on critical
+          kill $MCP_PID || true
+
+  open-issue-on-failure:
+    needs: [nightly-live-evals, nightly-full-l5]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Nightly live eval regression (${new Date().toISOString().slice(0, 10)})`,
+              body: `Nightly live L3/L4/L5/L6 workflow failed. Inspect run logs and artifacts: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              labels: ["regression", "ci"]
+            });

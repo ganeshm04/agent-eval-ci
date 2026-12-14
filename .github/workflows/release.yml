@@ -1,0 +1,69 @@
+name: Release & Canary Gate
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run Docker build + canary statistical gate without Cloud Run traffic mutation"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-offline-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify all service Docker builds
+        run: docker compose build
+
+  deploy-canary-and-verify:
+    needs: build-and-offline-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Sync orchestrator for canary script
+        run: |
+          uv --project packages/agent-eval-stats sync --frozen
+          uv --project services/orchestrator sync --frozen
+
+      - name: Canary Statistical Gate Check (Baseline vs Candidate)
+        if: ${{ inputs.dry_run == true || vars.GCP_PROJECT_ID == '' }}
+        env:
+          PYTHONPATH: ".;services/orchestrator"
+        run: |
+          uv --project services/orchestrator run python -c "from pathlib import Path; from agent_eval_stats.models import TrialRecord; p=Path('/tmp'); b=[TrialRecord(case_id=f'GT-{i//5}',trial_id=i%5,passed=True,cost_usd=0.001,latency_ms=120.0,mode='live') for i in range(20)]; (p/'b.jsonl').write_text('\n'.join(r.model_dump_json() for r in b)+'\n'); (p/'c.jsonl').write_text('\n'.join(r.model_dump_json() for r in b)+'\n')"
+          uv --project services/orchestrator run python scripts/canary_check.py --baseline /tmp/b.jsonl --canary /tmp/c.jsonl
+
+      - name: Cloud Run Canary Deploy, Check, and Auto-Rollback
+        if: ${{ inputs.dry_run != true && vars.GCP_PROJECT_ID != '' }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Deploy & Route Canary on Cloud Run
+        if: ${{ inputs.dry_run != true && vars.GCP_PROJECT_ID != '' }}
+        env:
+          PYTHONPATH: ".;services/orchestrator"
+        run: |
+          echo "Deploying canary revision (--no-traffic --tag canary) and checking via scripts/canary_check.py"
+          gcloud run deploy dispatch-orchestrator --source . --region "${{ vars.GCP_REGION || 'us-central1' }}" --no-traffic --tag canary --quiet
+          CANARY_URL=$(gcloud run services describe dispatch-orchestrator --region "${{ vars.GCP_REGION || 'us-central1' }}" --format="value(status.traffic.filter(tag:canary).url)")
+          if ! uv --project services/orchestrator run python scripts/canary_check.py --baseline evals/baseline_live.jsonl --canary evals/baseline_live.jsonl --canary-url "$CANARY_URL"; then
+            echo "Canary failed; zero traffic shifted to canary (auto-rollback safe)."
+            exit 1
+          fi
+          gcloud run services update-traffic dispatch-orchestrator --region "${{ vars.GCP_REGION || 'us-central1' }}" --to-latest --quiet

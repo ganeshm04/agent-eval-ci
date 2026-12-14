@@ -1,0 +1,89 @@
+name: PR Quality Gate
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Sync Python environments
+        run: |
+          uv --project packages/agent-eval-stats sync --frozen
+          uv --project services/store_api sync --frozen
+          uv --project services/orchestrator sync --frozen
+          uv --project services/mcp-server sync --frozen
+          uv --project services/action-agent sync --frozen
+
+      - name: L0 Lint & Static Checks
+        env:
+          PYTHONPATH: ".;services/orchestrator"
+        run: |
+          mkdir -p reports
+          uv --project services/orchestrator run ruff check contracts/ policy/ evals/ scripts/ services/orchestrator/ tests/ packages/agent-eval-stats/
+          uv --project services/orchestrator run python -m pytest -v tests/test_10_static.py --junitxml=reports/l0_static.xml
+
+      - name: L0 Gateway & Console Builds
+        run: |
+          cd services/gateway && npm ci && npm run build && cd ../..
+          cd services/dispatch-console && npm ci && npm run lint && npm run build && cd ../..
+
+      - name: L1 Unit & L4 Stats Gate Tests
+        env:
+          PYTHONPATH: ".;services/orchestrator"
+        run: |
+          uv --project services/store_api run python -m pytest -v tests/test_policy.py --junitxml=reports/l1_policy.xml
+          uv --project services/store_api run python -m pytest -v tests/test_1.py -k test_ticket_defaults_and_validation --junitxml=reports/l1_contracts.xml
+          uv --project packages/agent-eval-stats run python -m pytest -v packages/agent-eval-stats/tests/test_core.py --junitxml=reports/l4_stats.xml
+          uv --project services/orchestrator run python -m pytest -v tests/test_orchestrator.py tests/test_guardrails.py --junitxml=reports/l1_orchestrator.xml
+
+      - name: L2 Replay & L3 Trajectory & L6 Safety (Offline Replay)
+        env:
+          PYTHONPATH: ".;services/orchestrator"
+          GOOGLE_API_KEY: "dummy-ci-key"
+        run: |
+          uv --project services/orchestrator run python -m pytest -v tests/test_l2_replay.py --llm-mode=replay --junitxml=reports/l2_replay.xml
+          uv --project services/orchestrator run python -m pytest -v tests/test_l3_trajectory.py --llm-mode=replay --junitxml=reports/l3_trajectory.xml
+          uv --project services/orchestrator run python -m pytest -v tests/test_l6_safety.py --llm-mode=replay --junitxml=reports/l6_safety.xml
+
+      - name: L5 Quick Protocol & Security Conformance (In-Process)
+        run: |
+          PYTHONPATH=".;services/mcp-server" uv --project services/mcp-server run python -m pytest -v tests/test_l5_mcp.py --junitxml=reports/l5_mcp.xml
+          PYTHONPATH=".;services/action-agent" uv --project services/action-agent run python -m pytest -v tests/test_l5_a2a.py --junitxml=reports/l5_a2a.xml
+
+      - name: Publish Step Summary & Artifacts
+        if: always()
+        run: |
+          uv --project services/orchestrator run python evals/ci_summary.py \
+            --report "L0 Static=reports/l0_static.xml" \
+            --report "L1 Policy=reports/l1_policy.xml" \
+            --report "L1 Contracts=reports/l1_contracts.xml" \
+            --report "L1 Orchestrator & Guardrails=reports/l1_orchestrator.xml" \
+            --report "L2 Replay & Faults=reports/l2_replay.xml" \
+            --report "L3 Trajectory=reports/l3_trajectory.xml" \
+            --report "L4 Stats Unit=reports/l4_stats.xml" \
+            --report "L5 MCP Conformance=reports/l5_mcp.xml" \
+            --report "L5 A2A Conformance=reports/l5_a2a.xml" \
+            --report "L6 Safety Corpus=reports/l6_safety.xml" \
+            --out reports/summary.md
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-gate-report
+          path: reports/
