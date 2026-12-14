@@ -15,3 +15,5 @@ out/
 *.tsbuildinfo
 
 .llm-replay/
+reports/
+
