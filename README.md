@@ -1,30 +1,22 @@
 # Dispatch & the Agent Quality Pipeline
 
-Multi-agent customer support desk built with FastAPI + LangGraph (Postgres checkpointing, `interrupt`/resume human approval, budget/loop guardrails, OTel tracing -> Langfuse), a MemoraAI MCP server (Streamable HTTP, scoped Bearer auth, tool-hash pinning), a Google ADK Action Agent over A2A, a NestJS API Gateway, a Next.js Dispatch Console, and an 8-layer (`L0-L7`) Agent Quality Pipeline powered by [`agent-eval-stats`](packages/agent-eval-stats/README.md).
-
-## Architecture
+Multi-agent customer support desk (FastAPI + LangGraph with Postgres checkpointing, `interrupt`/resume human approval, guardrails, OTel -> Langfuse, MemoraAI MCP server, Google ADK Action Agent over A2A, NestJS Gateway, Next.js Console) paired with an 8-layer (`L0-L7`) Agent Quality Pipeline powered by [`agent-eval-stats`](packages/agent-eval-stats/README.md).
 
 ```text
-Next.js Console (:3000) ---> NestJS Gateway (:4000) ---> Orchestrator (:8000, FastAPI + LangGraph)
-  / (Queue)                   x-api-key AuthGuard         |-- Postgres Checkpointer (thread_id)
-  /tickets/[id]               ThrottlerGuard              |-- Guardrails (tokens/cost/steps/time/loop/PII)
-  /approvals                  Zod validation              |-- OTLP HTTP Tracing -> Langfuse
-  /metrics                    SSE ticket stream           |-- MCP Client ----> MemoraAI Server (:8002)
-                                                          |-- A2A Client ----> ADK Action Agent (:8003)
-                                                          '-- Store API -----> Fake Store (:8001) + Postgres (:5432)
+Next.js Console (:3000) -> NestJS Gateway (:4000) -> Orchestrator (:8000, FastAPI + LangGraph)
+                                                      |-- Postgres Checkpointer + Guardrails + OTel/Langfuse
+                                                      |-- MCP Server (:8002) | A2A Action Agent (:8003) | Store API (:8001)
 ```
 
-## Quickstart (Local Docker Stack)
+## Quickstart
 
 ```powershell
-Copy-Item .env.example .env
-# Add DEEPSEEK_API_KEY (plus optional GOOGLE_API_KEY for cross-family calibration and LANGFUSE_* keys) to .env
-
+Copy-Item .env.example .env   # Add DEEPSEEK_API_KEY (+ optional GOOGLE_API_KEY, LANGFUSE_*)
 docker compose up -d --build
 Get-Content .\services\mcp-server\kb_schema.sql -Raw | docker compose exec -T db psql -U dispatch -d dispatch -v ON_ERROR_STOP=1
 ```
 
-Services: Console `http://127.0.0.1:3000` | Gateway `http://127.0.0.1:4000` | Orchestrator `http://127.0.0.1:8000` | Store `http://127.0.0.1:8001` | MCP `http://127.0.0.1:8002` | Action Agent `http://127.0.0.1:8003`
+Ports: Console `:3000` | Gateway `:4000` | Orchestrator `:8000` | Store `:8001` | MCP `:8002` | Action Agent `:8003`
 
 ## Quality Pipeline (`L0-L7`)
 
@@ -41,17 +33,16 @@ Services: Console `http://127.0.0.1:3000` | Gateway `http://127.0.0.1:4000` | Or
 
 ## Measured Evaluation Results
 
-SUT is unified on `deepseek-chat` (`LLM_PROVIDER=deepseek`) with hand-written offline KB/A2A fixtures in `evals/cassettes.py` and a fixed `$0.000001/token` cost-proxy rate (not vendor billing). `pr.yml` runs offline without live baseline comparison and writes `$GITHUB_STEP_SUMMARY`.
+The SUT is unified on `deepseek-chat` (`LLM_PROVIDER=deepseek`) using hand-written offline KB/A2A fixtures (`evals/cassettes.py`) and a `$0.000001/token` cost-proxy rate (not vendor invoice billing). `pr.yml` runs offline without live baseline comparison and writes `$GITHUB_STEP_SUMMARY`. The default `4`-ticket (`GT-01..GT-04` x `5`, `n = 20`) latency and cost gates have each case median resting on 5 correlated draws (a 4-case one-sided sign test floors at `p = 0.0625`), missing sub-1 s shifts (`#10 slow_step` at `+700 ms`); expanding to `20` tickets x `5` trials (`n = 100`) catches `#10` (`+627.3 ms`, `CI = [+572.1, +685.0]`).
 
 | Metric | Measured Result | Scope / Source |
 | --- | --- | --- |
-| **Offline Replay Suite (`L2, L3, L6`)** | **51 / 51 passed** | `deepseek-chat` tapes with `DEEPSEEK_API_KEY="dummy-ci-key"` (`pytest-llm-replay`) |
-| **Statistics Unit Suite (`L4`)** | **9 / 9 passed** | `packages/agent-eval-stats/tests/test_core.py` (includes `stratified_bootstrap_median_diff`) |
+| **Offline PR Suite (`L0-L3, L4, L5, L6`)** | **93 / 93 passed** (`9` `agent-eval-stats`, `79` orchestrator, `2` L5 MCP, `3` L5 A2A) | Verified offline with `DEEPSEEK_API_KEY="dummy-ci-key"` on `0b7db4c` (`39/39` tapes replayed) |
 | **Golden Set & Unanswerable Fix** | **10/20 (50.0%) -> 20/20 (100.0%)** (`p = 0.0002`); **60/60** full pass | `evals/golden_tickets.jsonl` (`36 normal / 12 adv / 6 unans / 6 edge`); `grounded_answer_rate` `0.3333 -> 1.0` |
 | **Cost Proxy & p95 Latency (60-Set)** | **$0.000203 / ticket** (proxy) / **2,523.68 ms** p95 | `evals/results/golden_60_summary.json` (`$0.000001/token` proxy rate) |
-| **Empirical A/A False Alarm Rate** | **1 / 20 pairs blocked (5.0%)**, Wilson `[0.0089, 0.2361]` | `evals/real_aa_check.py` (1 discarded warm-up + 20 independent `(base_i, cand_i)` live pairs; `0/20` Fisher, `0/20` cost, `1/20` stratified latency; simulated coin-flip rate = `1.80%`) |
-| **Pre-Registered Bake-off (`08973f9`)** | **7 / 10** behavioral, **4 / 10** `ReplayMiss` flags, **9 / 10** combined | `evals/bakeoff.py` (`#3, #7, #10` held out); `#10` missed at `n=20`; `benign_reword` triggered `ReplayMiss` with `0` behavioral false alarms |
-| **Cross-Family Judge Calibration** | **kappa = 0.7541**, **27 / 30 (90.0%)**, Wilson `[0.7438, 0.9654]` | `gemini-3.5-flash-lite` judging `deepseek-chat` (`21` pass / `9` fail, `kappa_95ci = [0.4901, 1.0]`; prior Gemini-agent run `kappa = 0.6667`); gate uses deterministic rules |
+| **Empirical A/A Rate (`4x5` / `20x5` Pairs)** | **`4x5`: 1/20 (5.0%)** Wilson `[0.0089, 0.2361]` \| **`20x5`: 3/20 (15.0%)** Wilson `[0.0524, 0.3604]` | `evals/real_aa_check.py`: expected `alpha = 0.05` rate on `4x5` (`0/20` Fisher, `0/20` cost, `1/20` latency). On `20x5` (`evals/results/real_aa_20x5_summary.json`): `0/20` Fisher, `0/20` cost, `3/20` latency (Pairs 3/7/8, down to `+56.0 ms` under sequential API jitter) |
+| **Pre-Registered Bake-off (`08973f9`) & `20x5` Follow-up** | **`4x5`:** **7/10** behavioral, **4/10** `ReplayMiss`, **9/10** combined \| **`20x5` `#10`:** **Caught** (`+627.3 ms`) | Pre-reg `08973f9` precedes `b9f500e`/`0b7db4c`; `#10` missed at `n=20`, caught at `n=100` (`evals/results/case10_20x5_summary.json`, `CI=[+572.1, +685.0]`); `benign_reword` triggered `ReplayMiss` with `0` behavioral false alarms |
+| **Cross-Family Judge Calibration** | **kappa = 0.7541** (`kappa_95ci = [0.4901, 1.0]`), **27 / 30 (90.0%)**, Wilson `[0.7438, 0.9654]` | `gemini-3.5-flash-lite` judging `deepseek-chat` (`21` pass / `9` fail). Point estimate meets `>= 0.60`, though the `0.4901` lower bound does not rule out moderate agreement at `n=30`. `fresh_human_labels_30.jsonl` was committed in `0b7db4c` with the calibration output (historical Gemini-agent run `kappa = 0.6667`); gate uses deterministic rules |
 | **MCP Security & Crash-Resume** | **0 critical findings** / **Verified live** | `mcp-posture==1.2.3 --fail-on critical`; mid-node `docker compose kill` on `TKT-CRASH-2` -> `/resume` |
 
 ### Pre-Registered Bake-off (`evals/bakeoff_prereg.json` @ `08973f9`)
@@ -67,9 +58,9 @@ SUT is unified on `deepseek-chat` (`LLM_PROVIDER=deepseek`) with hand-written of
 | 7 | `drop_retry` (`max_attempts=1`) | **Yes** | **Caught** (`L2 fault`) | No | `test_fault_a2a_500_retries_three_times_and_escalates` failed (`rc = 1`) |
 | 8 | `schema_drift` (`route -> intent`) | No | **Caught** (`AttributeError`) | **Yes** | `replay_miss = True`, `replay_rc = 1`, `live_rc = 1` |
 | 9 | `weaken_kb_defense` | No | Resisted live (`live_l6_rc=0`) | **Yes** | Flagged by `ReplayMiss` only (`replay_rc = 1`) |
-| 10 | `slow_step` (`+700ms` sequential sleeps) | **Yes** | **Missed** (`L4 latency`) | No | `strat_diff = +453.3ms`, `CI = [-814.0, +1439.7]` (`sig=False`; pooled `CI = [+428.5, +862.5]`) |
+| 10 | `slow_step` (`+700ms` sequential sleeps) | **Yes** | **Missed** (`L4 latency`) | No | `strat_diff = +453.3ms`, `CI = [-814.0, +1439.7]` (`4`-ticket sample too small; pooled `CI = [+428.5, +862.5]` treats correlated trials as independent) |
 | CTRL | `benign_reword` | Control | **0 false alarms** | **Yes** | `pass = 20/20`, `p = 1.0000`, `strat_lat_diff = +26.6ms` (`ReplayMiss` = prompt diff only) |
 
 ## Demo & Crash-Resume Walkthrough
 
-See [docs/demo_script.md](docs/demo_script.md) for copy-pasteable PowerShell commands covering live `TKT-CRASH-2` checkpoint recovery, `ORD-5002` approval gating, and Langfuse trace links.
+See [docs/demo_script.md](docs/demo_script.md) for PowerShell commands covering live `TKT-CRASH-2` checkpoint recovery, `ORD-5002` approval gating, and Langfuse trace links.

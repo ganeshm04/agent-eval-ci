@@ -1,0 +1,22 @@
+{
+  "mutation": "slow_step",
+  "cases": 20,
+  "trials_per_case": 5,
+  "total_trials_per_side": 100,
+  "base_passed": 99,
+  "cand_passed": 100,
+  "fisher_p": 1.0,
+  "pass_blocked": false,
+  "pooled_latency_diff_ms": 683.3,
+  "pooled_latency_ci": [
+    613.6,
+    760.3
+  ],
+  "pooled_blocked": true,
+  "strat_latency_diff_ms": 627.3,
+  "strat_latency_ci": [
+    572.1,
+    685.0
+  ],
+  "strat_blocked": true
+}
