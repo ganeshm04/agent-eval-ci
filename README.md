@@ -63,4 +63,4 @@ The SUT is unified on `deepseek-chat` (`LLM_PROVIDER=deepseek`) using hand-writt
 
 ## Demo & Crash-Resume Walkthrough
 
-See [docs/demo_script.md](docs/demo_script.md) for PowerShell commands covering live `TKT-CRASH-2` checkpoint recovery, `ORD-5002` approval gating, and Langfuse trace links.
+See [docs/crash_resume_and_approval_walkthrough.md](docs/crash_resume_and_approval_walkthrough.md) for PowerShell commands covering live `TKT-CRASH-DEMO` checkpoint recovery, `ORD-5002` approval gating, and Langfuse trace links.

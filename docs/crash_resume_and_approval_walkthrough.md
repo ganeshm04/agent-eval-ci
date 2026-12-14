@@ -1,4 +1,4 @@
-# Dispatch Live Demo & Crash-Resume Script
+# Dispatch Crash-Resume & Human Approval Walkthrough
 
 Run the local stack first:
 
