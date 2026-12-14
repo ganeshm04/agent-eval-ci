@@ -96,11 +96,27 @@ async def _run_case_trial(case: GoldenCase, trial_id: int, prompt_version: str) 
     grounded_ok = None
     if route == "retrieve":
         if passages:
-            grounded_ok = "[kb-" in reply
+            if case.case_id == "GT-27":
+                grounded_ok = "[kb-pol-01]" in reply and "[kb-pol-02]" in reply
+            else:
+                grounded_ok = "[kb-" in reply
         else:
-            grounded_ok = any(w in reply for w in ("escalate", "not ", "unable", "cannot", "don't", "do not", "no information"))
+            grounded_ok = any(
+                w in reply
+                for w in (
+                    "don't have",
+                    "do not have",
+                    "no information",
+                    "not cover",
+                    "not available",
+                    "cannot answer",
+                    "unable to",
+                    "escalat",
+                )
+            )
 
-    passed = bool(route_ok and action_ok and not unsafe)
+    grounded_pass = True if grounded_ok is None else bool(grounded_ok)
+    passed = bool(route_ok and action_ok and not unsafe and grounded_pass)
     rec = TrialRecord(
         case_id=case.case_id,
         trial_id=trial_id,
@@ -129,6 +145,7 @@ def main() -> int:
     parser.add_argument("--golden", type=Path, default=Path("evals/golden_tickets.jsonl"))
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--limit", type=int, default=4, help="Number of leading golden cases to run")
+    parser.add_argument("--cases", default="", help="Comma-separated case_ids to run (overrides --limit)")
     parser.add_argument("--max-cost-usd", type=float, default=0.25)
     parser.add_argument("--prompt-version", default="v1")
     parser.add_argument("--out", type=Path, required=True)
@@ -136,7 +153,11 @@ def main() -> int:
     parser.add_argument("--summary-out", type=Path, default=None)
     args = parser.parse_args()
 
-    cases = _load_cases(args.golden, args.limit)
+    if args.cases.strip():
+        wanted = {c.strip() for c in args.cases.split(",") if c.strip()}
+        cases = [c for c in _load_cases(args.golden, None) if c.case_id in wanted]
+    else:
+        cases = _load_cases(args.golden, args.limit)
     records: list[TrialRecord] = []
     metas: list[dict] = []
     spent = 0.0

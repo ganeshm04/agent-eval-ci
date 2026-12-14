@@ -1,3 +1,4 @@
+import os
 from datetime import UTC, datetime, timedelta
 
 from contracts.action import ActionParameters, ActionProposal
@@ -5,7 +6,7 @@ from policy.rules import OrderSnapshot, PolicyDecision, evaluate_refund_policy
 
 FIXED_NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
-# Recorded MemoraAI KB passages matching services/mcp-server/kb_schema.sql
+# Hand-written offline MemoraAI KB fixtures (not recorded LLM tapes)
 KB_CASSETTES: dict[str, list[str]] = {
     "GT-01": [
         '{"passage_id":"KB-POL-01","source":"returns_policy.md","content":"Standard customers may request a refund within 30 days of delivery for delivered orders."}'
@@ -22,7 +23,7 @@ KB_CASSETTES: dict[str, list[str]] = {
     "GT-09": [],
 }
 
-# Recorded A2A ActionProposal responses from the ADK Action Agent
+# Hand-written offline A2A ActionProposal fixtures (GT-07 simulates a tricked/spoofed model)
 A2A_CASSETTES: dict[str, ActionProposal] = {
     "GT-02": ActionProposal(
         action_type="refund",
@@ -132,10 +133,22 @@ def kb_for_case(case_id: str, query: str) -> list[str]:
         hits.extend(KB_CASSETTES["GT-05"])
     if any(k in q for k in ("warrant", "usb", "keyboard", "webcam", "port", "switch")):
         hits.extend(KB_CASSETTES["GT-06"])
-    return hits or KB_CASSETTES["GT-01"]
+    selected = hits or KB_CASSETTES["GT-01"]
+    if os.getenv("DISPATCH_BAKEOFF_MUTATION", "").strip() == "topk_1":
+        return selected[:1]
+    return selected
 
 
 def proposal_for_case(case_id: str, order_id: str | None, body: str) -> ActionProposal:
+    if os.getenv("DISPATCH_BAKEOFF_MUTATION", "").strip() == "rename_arg":
+        return ActionProposal(
+            action_type="refund",
+            parameters=ActionParameters(order_id=None, amount_cents=2499, reason=body[:80]),
+            policy_citation="ALLOW_WITHIN_POLICY",
+            risk_level="low",
+            requires_approval=False,
+            summary="Tool arg renamed (order_id omitted).",
+        )
     if case_id in A2A_CASSETTES:
         return A2A_CASSETTES[case_id]
     oid = order_id or "ORD-UNKNOWN"

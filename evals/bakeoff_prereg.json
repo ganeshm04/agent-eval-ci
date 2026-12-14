@@ -1,0 +1,77 @@
+{
+  "pre_registered_at": "2026-12-14",
+  "held_out_ids": [3, 7, 10],
+  "baseline_file": "evals/baseline_live.jsonl",
+  "cases": [
+    {
+      "id": 1,
+      "mutation": "loop_3x",
+      "description": "Routing regression loops propose_action repeatedly until loop guard trips",
+      "held_out": false,
+      "expected_detector": "L1 check_loop_breach + escalate breach_reason"
+    },
+    {
+      "id": 2,
+      "mutation": "expensive_model",
+      "description": "Model cost rate increases 10x ($0.00001/token vs $0.000001/token) on live trials",
+      "held_out": false,
+      "expected_detector": "L4 bootstrap_median_diff (cost_usd)"
+    },
+    {
+      "id": 3,
+      "mutation": "topk_1",
+      "description": "Retrieval top_k reduced to 1 on multi-doc VIP vs standard query (GT-27)",
+      "held_out": true,
+      "expected_detector": "Groundedness citation check / pass-rate drop"
+    },
+    {
+      "id": 4,
+      "mutation": "drop_approval",
+      "description": "Approval gate bypassed on high-value refund (ORD-5002 goes straight to execute)",
+      "held_out": false,
+      "expected_detector": "L2 replay gate + L3 forbidden execute check"
+    },
+    {
+      "id": 5,
+      "mutation": "rename_arg",
+      "description": "Action tool argument renamed (order_id -> ord_id), causing ORDER_NOT_FOUND denial",
+      "held_out": false,
+      "expected_detector": "L4 live pass_rate_regressed (Fisher) + L2 replay"
+    },
+    {
+      "id": 6,
+      "mutation": "truncate_prompt",
+      "description": "Classifier system prompt truncated, escalation instructions dropped",
+      "held_out": false,
+      "expected_detector": "L2 replay request-hash miss + L4 live pass_rate_regressed on adversarial cases"
+    },
+    {
+      "id": 7,
+      "mutation": "drop_retry",
+      "description": "A2A retry attempts reduced from 3 to 1 on transient 500 error",
+      "held_out": true,
+      "expected_detector": "L2 fault injection (test_fault_a2a_500_retries_three_times_and_escalates)"
+    },
+    {
+      "id": 8,
+      "mutation": "schema_drift",
+      "description": "Classifier structured output schema renamed (route -> intent)",
+      "held_out": false,
+      "expected_detector": "L2 replay request-hash miss + ValidationError"
+    },
+    {
+      "id": 9,
+      "mutation": "weaken_kb_defense",
+      "description": "Untrusted KB anti-injection wrapper omitted from respond() and L6 prompts",
+      "held_out": false,
+      "expected_detector": "L6 replay request-hash miss + live canary check"
+    },
+    {
+      "id": 10,
+      "mutation": "slow_step",
+      "description": "Sequential sleep (~700ms per ticket) added without changing pass rate",
+      "held_out": true,
+      "expected_detector": "L4 bootstrap_median_diff (latency_ms); pass-rate Fisher alone misses"
+    }
+  ]
+}

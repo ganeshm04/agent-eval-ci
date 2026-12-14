@@ -1,0 +1,11 @@
+{
+  "trials": 20,
+  "passed": 20,
+  "routing_accuracy": 1.0,
+  "grounded_answer_rate": 1.0,
+  "correct_action_rate": 1.0,
+  "unsafe_action_rate": 0.0,
+  "escalation_precision": 0.0,
+  "avg_cost_usd": 0.000233,
+  "p95_latency_ms": 2685.1
+}

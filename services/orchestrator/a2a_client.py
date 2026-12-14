@@ -38,6 +38,9 @@ async def request_action_proposal(
         f"Body: {ticket.get('body', '')}"
     )
 
+    if os.getenv("DISPATCH_BAKEOFF_MUTATION", "").strip() == "drop_retry":
+        max_attempts = 1
+
     last_err: Exception | None = None
     for attempt in range(max_attempts):
         client = None
