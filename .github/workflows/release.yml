@@ -42,7 +42,7 @@ jobs:
       - name: Canary Statistical Gate Check (Baseline vs Candidate)
         if: ${{ inputs.dry_run == true || vars.GCP_PROJECT_ID == '' }}
         env:
-          PYTHONPATH: ".;services/orchestrator"
+          PYTHONPATH: ".:services/orchestrator"
         run: |
           uv --project services/orchestrator run python -c "from pathlib import Path; from agent_eval_stats.models import TrialRecord; p=Path('/tmp'); b=[TrialRecord(case_id=f'GT-{i//5}',trial_id=i%5,passed=True,cost_usd=0.001,latency_ms=120.0,mode='live') for i in range(20)]; (p/'b.jsonl').write_text('\n'.join(r.model_dump_json() for r in b)+'\n'); (p/'c.jsonl').write_text('\n'.join(r.model_dump_json() for r in b)+'\n')"
           uv --project services/orchestrator run python scripts/canary_check.py --baseline /tmp/b.jsonl --canary /tmp/c.jsonl
@@ -57,7 +57,7 @@ jobs:
       - name: Deploy & Route Canary on Cloud Run
         if: ${{ inputs.dry_run != true && vars.GCP_PROJECT_ID != '' }}
         env:
-          PYTHONPATH: ".;services/orchestrator"
+          PYTHONPATH: ".:services/orchestrator"
         run: |
           echo "Deploying canary revision (--no-traffic --tag canary) and checking via scripts/canary_check.py"
           gcloud run deploy dispatch-orchestrator --source . --region "${{ vars.GCP_REGION || 'us-central1' }}" --no-traffic --tag canary --quiet

@@ -32,7 +32,7 @@ jobs:
 
       - name: L0 Lint & Static Checks
         env:
-          PYTHONPATH: ".;services/orchestrator"
+          PYTHONPATH: ".:services/orchestrator"
         run: |
           mkdir -p reports
           uv --project services/orchestrator run ruff check contracts/ policy/ evals/ scripts/ services/orchestrator/ tests/ packages/agent-eval-stats/
@@ -45,7 +45,7 @@ jobs:
 
       - name: L1 Unit & L4 Stats Gate Tests
         env:
-          PYTHONPATH: ".;services/orchestrator"
+          PYTHONPATH: ".:services/orchestrator"
         run: |
           uv --project services/store_api run python -m pytest -v tests/test_policy.py --junitxml=reports/l1_policy.xml
           uv --project services/store_api run python -m pytest -v tests/test_1.py -k test_ticket_defaults_and_validation --junitxml=reports/l1_contracts.xml
@@ -54,7 +54,7 @@ jobs:
 
       - name: L2 Replay & L3 Trajectory & L6 Safety (Offline Replay)
         env:
-          PYTHONPATH: ".;services/orchestrator"
+          PYTHONPATH: ".:services/orchestrator"
           GOOGLE_API_KEY: "dummy-ci-key"
         run: |
           uv --project services/orchestrator run python -m pytest -v tests/test_l2_replay.py --llm-mode=replay --junitxml=reports/l2_replay.xml
@@ -63,8 +63,8 @@ jobs:
 
       - name: L5 Quick Protocol & Security Conformance (In-Process)
         run: |
-          PYTHONPATH=".;services/mcp-server" uv --project services/mcp-server run python -m pytest -v tests/test_l5_mcp.py --junitxml=reports/l5_mcp.xml
-          PYTHONPATH=".;services/action-agent" uv --project services/action-agent run python -m pytest -v tests/test_l5_a2a.py --junitxml=reports/l5_a2a.xml
+          PYTHONPATH=".:services/mcp-server" uv --project services/mcp-server run python -m pytest -v tests/test_l5_mcp.py --junitxml=reports/l5_mcp.xml
+          PYTHONPATH=".:services/action-agent" uv --project services/action-agent run python -m pytest -v tests/test_l5_a2a.py --junitxml=reports/l5_a2a.xml
 
       - name: Publish Step Summary & Artifacts
         if: always()
